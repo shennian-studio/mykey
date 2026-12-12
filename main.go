@@ -615,10 +615,10 @@ func cmdWeb(args []string) {
 					<span class="secret-note">%s</span>
 				</div>
 				<div class="secret-actions">
-					<button class="btn btn-ghost" data-act="view" data-full="%s">查看</button>
-					<button class="btn btn-ghost" data-act="hist" data-full="%s">历史</button>
-					<button class="btn btn-ghost" data-act="fill" data-full="%s">填入</button>
-					<button class="btn btn-danger-ghost" data-act="del" data-full="%s">删除</button>
+					<button class="btn btn-text" data-act="view" data-full="%s">查看</button>
+					<button class="btn btn-text" data-act="hist" data-full="%s">历史</button>
+					<button class="btn btn-text" data-act="fill" data-full="%s">填入</button>
+					<button class="btn btn-text danger" data-act="del" data-full="%s">删除</button>
 				</div>
 			</div>`,
 				html.EscapeString(s.FullName()),

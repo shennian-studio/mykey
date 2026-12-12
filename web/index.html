@@ -3,144 +3,172 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MyKey — 本地密钥管理器</title>
+<title>MyKey</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231A1714'/%3E%3Ccircle cx='16' cy='13' r='6' fill='none' stroke='%23D96A4A' stroke-width='2.5'/%3E%3Cpath d='M16 19v7M12.5 22.5h7M12.5 26h7' stroke='%23D96A4A' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E">
 <script src="/vendor/htmx.min.js"></script>
 <script defer src="/vendor/alpine.min.js"></script>
 <style>
+  /* 设计基线：暖纸 + 墨色 + 单一赭石 accent。无渐变、无玻璃、无光晕、无阴影装饰。 */
   :root{
-    --bg:#0b0e14; --bg2:#11161f; --panel:rgba(255,255,255,.04); --panel2:rgba(255,255,255,.06);
-    --line:rgba(255,255,255,.09); --txt:#e6edf3; --dim:#8b949e; --accent:#58a6ff; --accent2:#1f6feb;
-    --ok:#3fb950; --bad:#f85149; --warn:#d29922; --radius:14px;
-    --shadow:0 8px 32px rgba(0,0,0,.45);
+    --paper:#FAF9F6; --paper2:#F1EEE7; --ink:#1A1714; --ink2:#4A443C; --dim:#8A8378;
+    --line:#DDD8CC; --line2:#C9C2B2;
+    --accent:#B3402A; --accent-ink:#fff;
+    --ok:#2F7D4F; --bad:#B3261E;
+    --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Songti SC","STSong","SimSun",serif;
+    --sans:-apple-system,"PingFang SC","Helvetica Neue",Arial,"Microsoft YaHei",sans-serif;
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
   }
-  @media (prefers-color-scheme: light){
-    :root{--bg:#f4f6fa;--bg2:#fff;--panel:#fff;--panel2:#eef2f7;--line:#dde3ea;--txt:#1c2534;--dim:#68707d;--shadow:0 8px 28px rgba(30,50,80,.10)}
+  @media (prefers-color-scheme: dark){
+    :root{ --paper:#16140F; --paper2:#1E1B15; --ink:#EDE8DC; --ink2:#B8B1A1; --dim:#7E7768;
+           --line:#353026; --line2:#4A4332; --accent:#D96A4A; }
   }
   *{box-sizing:border-box}
-  body{margin:0;min-height:100vh;color:var(--txt);font:15px/1.6 "Segoe UI",system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
-    background:
-      radial-gradient(900px 500px at 15% -10%, rgba(88,166,255,.16), transparent 60%),
-      radial-gradient(800px 500px at 90% 0%, rgba(63,185,80,.10), transparent 55%),
-      var(--bg);}
-  header{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px);background:color-mix(in srgb, var(--bg) 72%, transparent);
-    border-bottom:1px solid var(--line);}
-  .bar{max-width:1020px;margin:0 auto;padding:14px 20px;display:flex;align-items:center;gap:14px}
-  .logo{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;font-size:20px;
-    background:linear-gradient(135deg,var(--accent2),#8957e5);box-shadow:0 4px 16px rgba(31,111,235,.4)}
-  h1{font-size:17px;margin:0;letter-spacing:.2px}
-  .sub{color:var(--dim);font-size:12px}
-  .spacer{flex:1}
-  .dot{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:6px;vertical-align:1px}
-  .dot.ok{background:var(--ok);box-shadow:0 0 8px var(--ok)} .dot.no{background:var(--bad)} .dot.wait{background:var(--warn)}
-  .badge{font-size:12px;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:4px 12px;background:var(--panel)}
-  main{max-width:1020px;margin:26px auto;padding:0 20px 60px}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:20px;margin-bottom:18px;
-    box-shadow:var(--shadow);backdrop-filter:blur(8px)}
-  .card h2{font-size:15px;margin:0 0 14px;display:flex;align-items:center;gap:8px}
-  label{font-size:12px;color:var(--dim);display:block;margin-bottom:5px}
-  input,select{background:var(--bg2);border:1px solid var(--line);color:var(--txt);border-radius:9px;padding:10px 12px;width:100%;font-size:14px;transition:.15s}
-  input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent)}
+  html{scrollbar-color:var(--line2) transparent}
+  body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+  a{color:var(--accent)}
+  ::selection{background:var(--accent);color:#fff}
+
+  /* 顶栏：一根发丝线 + 左对齐，不做悬浮 */
+  header{border-bottom:1px solid var(--line)}
+  .bar{max-width:980px;margin:0 auto;padding:18px 24px 14px;display:flex;align-items:baseline;gap:16px}
+  .wordmark{font-family:var(--serif);font-size:26px;font-weight:700;letter-spacing:-.01em;line-height:1}
+  .wordmark .k{color:var(--accent)}
+  .bar .note{color:var(--dim);font-size:13px}
+  .status{margin-left:auto;font-size:13px;color:var(--ink2);display:flex;align-items:center;gap:7px;white-space:nowrap}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
+  .dot.ok{background:var(--ok)} .dot.bad{background:var(--bad)} .dot.wait{background:#C08A2D}
+
+  main{max-width:980px;margin:0 auto;padding:28px 24px 72px}
+
+  /* 章节：不做卡片，用编号 + 发丝线区隔（账本感） */
+  section{margin-bottom:40px}
+  .sec-head{display:flex;align-items:baseline;gap:12px;border-bottom:2px solid var(--ink);padding-bottom:8px;margin-bottom:18px}
+  .sec-no{font-family:var(--mono);font-size:12px;color:var(--accent);font-weight:700}
+  .sec-head h2{font-family:var(--serif);font-size:19px;font-weight:700;margin:0;letter-spacing:-.01em}
+  .sec-head .hint{margin-left:auto;font-size:12.5px;color:var(--dim)}
+
+  label{display:block;font-size:12.5px;color:var(--ink2);margin-bottom:5px}
+  input,select{width:100%;background:#fff;border:1px solid var(--line2);border-radius:3px;color:var(--ink);
+    padding:9px 11px;font:14px var(--sans);transition:border-color .12s}
+  @media (prefers-color-scheme: dark){ input,select{background:var(--paper2)} }
+  input:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
   input::placeholder{color:var(--dim)}
-  .row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1;min-width:150px}.row .narrow{flex:0 0 auto}
-  .btn{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--txt);border-radius:9px;
-    padding:9px 16px;font-size:13px;cursor:pointer;transition:.15s;white-space:nowrap}
-  .btn:hover{border-color:var(--accent);transform:translateY(-1px)}
-  .btn:active{transform:translateY(0)}
-  .btn-primary{background:linear-gradient(135deg,var(--accent2),#2f81f7);border-color:transparent;color:#fff;font-weight:600}
-  .btn-primary:hover{filter:brightness(1.12)}
-  .btn-ghost{background:transparent}
-  .btn-danger-ghost{background:transparent;color:var(--bad)}
-  .btn-danger-ghost:hover{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent)}
-  .btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
-  .group-head{display:flex;align-items:center;gap:10px;padding:16px 2px 8px}
-  .group-name{font-weight:700;font-size:13px;letter-spacing:.4px}
-  .group-count{font-size:11px;color:var(--dim);background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:1px 9px}
-  .secret-row{display:flex;align-items:center;gap:14px;padding:13px 14px;border:1px solid var(--line);border-radius:11px;
-    background:var(--panel);margin-bottom:8px;transition:.15s;flex-wrap:wrap}
-  .secret-row:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--line));background:var(--panel2)}
-  .secret-main{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto}
-  .secret-name{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:600;word-break:break-all}
-  .secret-meta{display:flex;flex-direction:column;align-items:flex-end;gap:0;font-size:12px}
-  .secret-note{color:var(--dim);max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .secret-actions{display:flex;gap:7px;flex-wrap:wrap}
-  .chip{font-size:11px;padding:2px 9px;border-radius:999px;border:1px solid var(--line);color:var(--dim);background:var(--bg2)}
-  .chip-ver{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
-  .dim{color:var(--dim);font-size:12px}
-  .err{color:var(--bad)} .ok-txt{color:var(--ok)}
-  .hidden{display:none!important}
-  .mono{font-family:ui-monospace,Menlo,Consolas,monospace;word-break:break-all}
-  .empty-state{text-align:center;padding:48px 20px;color:var(--dim)}
-  .empty-icon{font-size:44px;margin-bottom:10px;opacity:.8}
-  /* 模态框 */
-  .modal-back{position:fixed;inset:0;background:rgba(3,6,12,.62);backdrop-filter:blur(6px);z-index:50;
-    display:flex;align-items:center;justify-content:center;padding:18px}
-  .modal{background:var(--bg2);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);
-    width:min(560px,100%);max-height:86vh;overflow:auto;padding:22px}
-  .modal h3{margin:0 0 4px;font-size:16px;word-break:break-all}
-  .value-box{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px;margin:12px 0;
-    font-family:ui-monospace,Menlo,Consolas,monospace;word-break:break-all;font-size:14px}
-  .ver-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-top:8px;background:var(--panel)}
-  .ver-row.cur{border-color:color-mix(in srgb,var(--ok) 50%,var(--line))}
-  /* Toast */
-  .toast-wrap{position:fixed;right:18px;bottom:18px;z-index:80;display:flex;flex-direction:column;gap:8px}
-  .toast{background:var(--bg2);border:1px solid var(--line);border-left:3px solid var(--ok);border-radius:10px;
-    padding:11px 16px;box-shadow:var(--shadow);font-size:13px;max-width:340px}
+  .mono{font-family:var(--mono);word-break:break-all}
+  .dim{color:var(--dim);font-size:12.5px}
+  .err{color:var(--bad);font-size:13.5px}
+
+  .row{display:flex;gap:14px;flex-wrap:wrap}.row>*{flex:1;min-width:140px}.row .narrow{flex:0 0 auto}
+
+  .btn{appearance:none;background:transparent;border:1px solid var(--line2);border-radius:3px;color:var(--ink);
+    padding:8px 15px;font:13.5px var(--sans);cursor:pointer;transition:border-color .12s,background .12s}
+  .btn:hover{border-color:var(--ink)}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .btn:disabled:hover{border-color:var(--line2)}
+  .btn-primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+  .btn-primary:hover{background:var(--accent);border-color:var(--accent);filter:brightness(1.07)}
+  .btn-text{border:none;padding:4px 6px;color:var(--accent);font-size:13px}
+  .btn-text:hover{text-decoration:underline;border:none;background:none}
+  .btn-text.danger{color:var(--bad)}
+  .btn-text.dimbtn{color:var(--ink2)}
+
+  /* 列表：账本行，不套卡片。分组头是细分割 + 计数，行间发丝线。 */
+  .group-head{display:flex;align-items:baseline;gap:10px;margin:22px 0 4px;padding-bottom:5px;border-bottom:1px solid var(--line)}
+  .group-head:first-child{margin-top:0}
+  .group-name{font-family:var(--mono);font-size:12.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2)}
+  .group-count{font-family:var(--mono);font-size:11.5px;color:var(--dim)}
+  .secret-row{display:grid;grid-template-columns:1fr auto;gap:4px 18px;padding:11px 2px;border-bottom:1px solid var(--line);align-items:center}
+  .secret-row:hover{background:var(--paper2)}
+  .secret-name{font-family:var(--mono);font-weight:600;font-size:14.5px;word-break:break-all}
+  .chip{font-family:var(--mono);font-size:11px;color:var(--ink2);border:1px solid var(--line2);border-radius:2px;padding:1px 6px;margin-left:8px;vertical-align:2px;white-space:nowrap}
+  .chip-ver{color:var(--accent);border-color:var(--accent)}
+  .secret-meta{display:flex;gap:12px;align-items:baseline;font-size:12.5px;color:var(--dim);min-width:0}
+  .secret-note{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:340px}
+  .secret-actions{display:flex;gap:2px;flex-wrap:wrap;justify-content:flex-end}
+  .empty-state{padding:36px 4px;color:var(--ink2);border-bottom:1px solid var(--line)}
+  .empty-state p{margin:4px 0}
+
+  /* 解锁：窄列左对齐，不居中海报 */
+  .unlock-col{max-width:420px}
+  .unlock-col h2{font-family:var(--serif);font-size:24px;margin:0 0 6px;letter-spacing:-.01em}
+  .welcome p{max-width:52ch}
+
+  /* 模态：实色面板 + 发丝边，不模糊背景以外的东西 */
+  .modal-back{position:fixed;inset:0;background:rgba(20,17,12,.45);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:8vh 16px 16px}
+  .modal{background:var(--paper);border:1px solid var(--line2);border-radius:4px;width:min(580px,100%);max-height:82vh;overflow:auto;padding:22px 24px}
+  .modal h3{font-family:var(--serif);font-size:18px;margin:0 0 2px;word-break:break-all}
+  .value-box{background:var(--paper2);border:1px solid var(--line);border-radius:3px;padding:13px 15px;margin:13px 0;
+    font-family:var(--mono);font-size:14px;word-break:break-all}
+  .ver-row{display:flex;align-items:center;gap:10px;padding:9px 10px;border-bottom:1px solid var(--line);font-size:13.5px}
+  .ver-row.cur{background:var(--paper2)}
+  .spacer{flex:1}
+
+  /* Toast：左下角素面条，1px 边 + accent 左线 */
+  .toast-wrap{position:fixed;left:20px;bottom:20px;z-index:80;display:flex;flex-direction:column;gap:8px}
+  .toast{background:var(--ink);color:var(--paper);border-left:3px solid var(--accent);border-radius:2px;
+    padding:10px 14px;font-size:13.5px;max-width:360px}
   .toast.bad{border-left-color:var(--bad)}
-  .htmx-indicator{opacity:0;transition:opacity .2s}
+
+  .htmx-indicator{opacity:0;transition:opacity .15s}
   .htmx-request .htmx-indicator{opacity:1}
-  kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 6px;font-size:11px;font-family:inherit}
-  .search-wrap{position:relative}
-  .search-wrap input{padding-left:36px}
-  .search-wrap::before{content:"🔍";position:absolute;left:12px;top:50%;transform:translateY(-50%);font-size:13px;opacity:.6;pointer-events:none}
-  @media (max-width:640px){ .secret-meta{align-items:flex-start} }
+  kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line2);border-bottom-width:2px;border-radius:3px;padding:0 5px;background:var(--paper2)}
+  .searchbox{max-width:520px}
+  .toolbar{display:flex;gap:10px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
+  .toolbar .push{margin-left:auto}
+  .foot{border-top:1px solid var(--line);padding-top:16px;color:var(--dim);font-size:12.5px;line-height:1.75}
+  @media (max-width:640px){ .secret-row{grid-template-columns:1fr} .secret-actions{justify-content:flex-start} }
 </style>
 </head>
 <body>
 <header>
   <div class="bar">
-    <div class="logo">🔐</div>
-    <div>
-      <h1>MyKey</h1>
-      <div class="sub">本地密钥管理器 · 信封加密 · 单人版</div>
-    </div>
-    <div class="spacer"></div>
-    <span class="badge"><span id="statusDot" class="dot wait"></span><span id="statusTxt">连接中…</span></span>
+    <div class="wordmark">My<span class="k">Key</span></div>
+    <span class="note">本地密钥 · 单人使用</span>
+    <span class="status"><span id="statusDot" class="dot"></span><span id="statusTxt">…</span></span>
   </div>
 </header>
 
 <main x-data="mykeyApp()" x-init="init()">
-  <!-- 解锁 -->
-  <div class="card" x-show="!unlocked && initialized" x-cloak>
-    <h2>🔓 解锁你的密钥库</h2>
-    <p class="dim" style="margin-top:0">主密码只在内存中派生密钥，不落盘。关闭页面即锁定。</p>
-    <form @submit.prevent="unlock()">
-      <div class="row">
-        <input type="password" x-model="password" placeholder="主密码" autocomplete="current-password" id="pwInput">
-        <button class="btn btn-primary narrow" :disabled="busy || !password" x-text="busy ? '解锁中…' : '解锁'"></button>
-      </div>
-    </form>
-    <p class="err" x-show="errText" x-text="errText" style="margin-bottom:0"></p>
+
+  <!-- 未初始化 -->
+  <div class="welcome" x-show="!initialized" x-cloak>
+    <section>
+      <div class="sec-head"><span class="sec-no">00</span><h2>先设置主密码</h2></div>
+      <p>还没初始化。在终端运行下面命令，设一次主密码（之后每次打开页面用它解锁）：</p>
+      <p><code class="mono">cd ~/mykey && ./mykey init</code></p>
+      <p class="dim">设完刷新本页即可。</p>
+    </section>
   </div>
 
-  <div class="card" x-show="initialized && !unlocked" x-cloak>
-    <h2>👋 欢迎使用 MyKey</h2>
-    <p style="margin:0">这是你第一次使用。先在终端设置主密码：</p>
-    <div class="value-box">cd ~/mykey && ./mykey init</div>
-    <p class="dim" style="margin-bottom:0">设置完成后刷新本页即可解锁管理。</p>
+  <!-- 解锁 -->
+  <div class="unlock-col" x-show="!unlocked && initialized" x-cloak>
+    <section>
+      <div class="sec-head"><span class="sec-no">01</span><h2>解锁</h2><span class="hint">主密码不落盘，关页面即锁</span></div>
+      <form @submit.prevent="unlock()">
+        <label for="pwInput">主密码</label>
+        <div class="row" style="align-items:end">
+          <input type="password" id="pwInput" x-model="password" autocomplete="current-password">
+          <button type="submit" class="btn btn-primary narrow" :disabled="busy || !password" x-text="busy ? '解锁中…' : '解锁'"></button>
+        </div>
+      </form>
+      <p class="err" x-show="errText" x-text="errText"></p>
+    </section>
   </div>
 
   <template x-if="unlocked">
     <div>
-      <!-- 新增/编辑 -->
-      <div class="card">
-        <h2>➕ <span x-text="editing ? '编辑密钥' : '新增密钥'"></span>
-          <span class="spacer"></span>
-          <button class="btn btn-ghost" x-show="editing" @click="resetForm()">取消编辑</button>
-        </h2>
+      <!-- 新增 / 编辑 -->
+      <section>
+        <div class="sec-head">
+          <span class="sec-no">01</span>
+          <h2 x-text="editing ? '修改密钥' : '存入密钥'"></h2>
+          <span class="hint" x-show="editing">
+            <button type="button" class="btn btn-text dimbtn" @click="resetForm()">取消修改</button>
+          </span>
+        </div>
         <form @submit.prevent="save()">
           <div class="row" style="align-items:end">
-            <div style="flex:2"><label>名称</label><input x-model="form.name" placeholder="例如 cloudflare（同组可同名）"></div>
-            <div><label>分组（项目/环境）</label><input x-model="form.group" placeholder="例如 cloudflare/prod"></div>
+            <div style="flex:2"><label>名称</label><input x-model="form.name" placeholder="如 cloudflare（同组可同名）"></div>
+            <div><label>分组</label><input x-model="form.group" placeholder="如 cloudflare/prod"></div>
             <div><label>类型</label>
               <select x-model="form.kind">
                 <option value="api_key">api_key</option>
@@ -152,37 +180,37 @@
             </div>
             <div><label>备注</label><input x-model="form.note" placeholder="可选"></div>
           </div>
-          <div class="row" style="margin-top:12px;align-items:end">
-            <div style="flex:3"><label>值（密钥本身）</label><input :type="showVal ? 'text' : 'password'" x-model="form.value" placeholder="粘贴密钥"></div>
+          <div class="row" style="margin-top:14px;align-items:end">
+            <div style="flex:3"><label>值</label><input :type="showVal ? 'text' : 'password'" x-model="form.value" placeholder="粘贴密钥"></div>
             <button type="button" class="btn narrow" @click="showVal=!showVal" x-text="showVal ? '隐藏' : '显示'"></button>
-            <button class="btn btn-primary narrow" :disabled="busy || !form.name || !form.value" x-text="busy ? '保存中…' : (editing ? '更新' : '保存')"></button>
+            <button type="submit" class="btn btn-primary narrow" :disabled="busy || !form.name || !form.value" x-text="busy ? '保存中…' : (editing ? '更新' : '存入')"></button>
           </div>
         </form>
-      </div>
+        <p class="dim" style="margin:10px 0 0" x-show="editing">更新会产生一个新版本，旧值可在“历史”里回滚。</p>
+      </section>
 
       <!-- 列表 -->
-      <div class="card">
-        <div class="row" style="align-items:center;margin-bottom:6px">
-          <div class="search-wrap" style="flex:3">
-            <input x-model="query" @input="applySearch()" placeholder="搜索名称/分组/备注…（按 / 快速聚焦）" id="searchInput">
+      <section>
+        <div class="sec-head"><span class="sec-no">02</span><h2>全部密钥</h2><span class="hint"><kbd>/</kbd> 搜索</span></div>
+        <div class="toolbar">
+          <div class="searchbox" style="flex:1;min-width:220px">
+            <input x-model="query" @input="applySearch()" placeholder="按名称、分组或备注筛选…" id="searchInput">
           </div>
-          <button class="btn narrow" @click="refreshList()">↻ 刷新</button>
+          <button type="button" class="btn push" @click="refreshList()">刷新</button>
           <span class="htmx-indicator dim">加载中…</span>
         </div>
-        <p class="dim" style="margin:4px 0 8px">快捷键 <kbd>/</kbd> 聚焦搜索 · <kbd>Esc</kbd> 关闭弹窗 · 列表里点“历史”可回滚旧版本</p>
         <div id="secretList"
              hx-get="/partials/secrets"
              hx-trigger="load, refreshSecrets from:body"
              hx-swap="innerHTML"
              @click="onRowClick($event)">
         </div>
-      </div>
-
-      <p class="dim">提示：给 AI 用时在终端执行 <span class="mono">mykey token create --name ai</span> 签发只读 token，AI 用 <span class="mono">mykey get 名称 --token vlt_…</span> 取值，不需要你的主密码。</p>
+        <p class="dim" style="margin-top:14px">点“值”看明文（仅本页内存显示）· 点“历史”可回滚 · 给 AI 用：在终端 <code class="mono">mykey token create --name ai</code> 签发只读令牌，AI 用 <code class="mono">mykey get 名称 --token vlt_…</code>，不需要主密码。</p>
+      </section>
     </div>
   </template>
 
-  <!-- 查看值模态 -->
+  <!-- 查看值 -->
   <template x-teleport="body">
     <div class="modal-back" x-show="modal.view.open" x-cloak @keydown.escape.window="closeModal('view')">
       <div class="modal" @click.outside="closeModal('view')">
@@ -190,20 +218,20 @@
         <div class="dim" x-text="modal.view.meta"></div>
         <div class="value-box" x-text="modal.view.value || '…'"></div>
         <div class="row">
-          <button class="btn btn-primary" @click="copyText(modal.view.value)">📋 复制到剪贴板</button>
-          <button class="btn" @click="closeModal('view')">关闭</button>
+          <button type="button" class="btn btn-primary" @click="copyText(modal.view.value)">复制</button>
+          <button type="button" class="btn" @click="closeModal('view')">关闭</button>
         </div>
-        <p class="dim" style="margin-bottom:0">明文只在本页内存显示，关闭即消失。</p>
+        <p class="dim" style="margin-bottom:0">关闭后明文从页面消失。复制会进剪贴板。</p>
       </div>
     </div>
   </template>
 
-  <!-- 历史/回滚模态 -->
+  <!-- 历史 / 回滚 -->
   <template x-teleport="body">
     <div class="modal-back" x-show="modal.hist.open" x-cloak @keydown.escape.window="closeModal('hist')">
       <div class="modal" @click.outside="closeModal('hist')">
-        <h3>🕰️ 版本历史 <span class="dim" x-text="modal.hist.title"></span></h3>
-        <div class="dim">点“回滚到这版”会把该版本的值写为当前值（生成新版本，不覆盖历史）。</div>
+        <h3>版本历史 <span class="dim" x-text="modal.hist.title"></span></h3>
+        <div class="dim">回滚到旧版本会把它的值写成当前值（新增一版，历史保留）。</div>
         <template x-for="v in modal.hist.items" :key="v.version">
           <div class="ver-row" :class="{cur: v.version === modal.hist.current}">
             <span class="chip chip-ver" x-text="'v'+v.version"></span>
@@ -211,20 +239,25 @@
             <span class="dim" x-text="fmtTime(v.created_at)"></span>
             <span class="spacer"></span>
             <span class="chip" x-show="v.version === modal.hist.current">当前</span>
-            <button class="btn btn-ghost" x-show="v.version !== modal.hist.current" @click="doRollback(v.version)">回滚到这版</button>
+            <button type="button" class="btn btn-text" x-show="v.version !== modal.hist.current" @click="doRollback(v.version)">回滚到此版</button>
           </div>
         </template>
         <p class="dim" x-show="!modal.hist.items.length">暂无历史版本。</p>
-        <div style="margin-top:14px;text-align:right"><button class="btn" @click="closeModal('hist')">关闭</button></div>
+        <div style="margin-top:14px;text-align:right"><button type="button" class="btn" @click="closeModal('hist')">关闭</button></div>
       </div>
     </div>
   </template>
 
-  <!-- Toast -->
+  <!-- 通知 -->
   <div class="toast-wrap">
     <template x-for="t in toasts" :key="t.id">
-      <div class="toast" :class="{bad: t.bad}" x-text="t.text" x-transition></div>
+      <div class="toast" :class="{bad: t.bad}" x-text="t.text"></div>
     </template>
+  </div>
+
+  <div class="foot">
+    数据存 <code class="mono">~/.mykey/</code>（库 + root.key）。root.key 丢了等于所有密钥不可恢复，单独备份。<br>
+    加密：AES-256-GCM 信封加密 · 每版绑定「组/名+版本号」· 支持历史回滚。
   </div>
 </main>
 
@@ -252,10 +285,10 @@ function mykeyApp(){
     },
     setStatus(d){
       const dot=document.getElementById('statusDot'), txt=document.getElementById('statusTxt');
-      if(!d || d.initialized===undefined){ dot.className='dot no'; txt.textContent='未连接'; return; }
+      if(!d || d.initialized===undefined){ dot.className='dot bad'; txt.textContent='未连接'; return; }
       if(!d.initialized){ dot.className='dot wait'; txt.textContent='未初始化'; }
       else if(d.unlocked){ dot.className='dot ok'; txt.textContent='已解锁'; }
-      else { dot.className='dot wait'; txt.textContent='已锁定'; }
+      else { dot.className='dot'; txt.textContent='已锁定'; }
     },
     async unlock(){
       this.busy=true; this.errText='';
@@ -264,15 +297,13 @@ function mykeyApp(){
         const d = await r.json().catch(()=>({}));
         if(!r.ok){ this.errText = d.error || '解锁失败'; return; }
         this.password=''; this.unlocked=true; this.setStatus({initialized:true,unlocked:true});
-        this.toast('✅ 已解锁');
+        this.toast('已解锁');
         this.$nextTick(()=>{ this.refreshList(); const el=document.getElementById('searchInput'); if(el) el.focus(); });
       }catch(e){ this.errText='网络错误：'+e.message; }
       finally{ this.busy=false; }
     },
     refreshList(){
-      // HTMX 只处理静态存在的元素；Alpine x-if 动态插入后需手动 process 一次。
       if(window.htmx){ try{ htmx.process(document.body); }catch(e){} }
-      // 监听 body 上的 refreshSecrets 事件重新拉片段
       document.body.dispatchEvent(new CustomEvent('refreshSecrets'));
     },
     applySearch(){
@@ -281,7 +312,6 @@ function mykeyApp(){
         const hit = !q || (row.dataset.search||'').includes(q);
         row.style.display = hit ? '' : 'none';
       });
-      // 分组头：组内全隐藏时一并隐藏（简单处理：无可见子行则隐藏头）
       document.querySelectorAll('.group-head').forEach(head=>{
         let n = head.nextElementSibling, any=false;
         while(n && !n.classList.contains('group-head')){
@@ -301,40 +331,39 @@ function mykeyApp(){
       this.form.group = i>=0 ? full.slice(0,i) : '';
       this.editing = true; this.showVal = true;
       window.scrollTo({top:0,behavior:'smooth'});
-      this.toast('已填入表单，修改值后点“更新”（会生成新版本）');
+      this.toast('已填入上方表单，改完点“更新”');
     },
     async save(){
       this.busy=true;
       try{
         const body = {name:this.form.name.trim(), group:this.form.group.trim(), kind:this.form.kind||'secret',
                       note:this.form.note.trim(), value:this.form.value};
-        // 保留既有 kind/note：编辑时表单已带（fillForm 带入旧 kind/note 时由表单承载）
         const r = await fetch('/api/secrets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
         const d = await r.json().catch(()=>({}));
-        if(!r.ok){ this.toast('❌ '+(d.error||'保存失败'), true); return; }
-        this.toast('✅ 已保存 '+(this.form.group?this.form.group+'/':'')+this.form.name);
+        if(!r.ok){ this.toast(d.error||'保存失败', true); return; }
+        this.toast('已保存 '+(this.form.group?this.form.group+'/':'')+this.form.name);
         this.resetForm(); this.refreshList();
-      }catch(e){ this.toast('❌ 网络错误：'+e.message, true); }
+      }catch(e){ this.toast('网络错误：'+e.message, true); }
       finally{ this.busy=false; }
     },
     async openView(full){
-      this.modal.view = {open:true, title:full, meta:'加载中…', value:''};
+      this.modal.view = {open:true, title:full, meta:'读取中…', value:''};
       try{
         const r = await fetch('/api/secrets/'+encodeURIComponent(full));
         const d = await r.json().catch(()=>({}));
-        if(!r.ok){ this.toast('❌ '+(d.error||'读取失败'), true); this.closeModal('view'); return; }
-        this.modal.view.value = d.value; this.modal.view.meta = '当前值（已解密显示）';
-      }catch(e){ this.toast('❌ '+e.message, true); this.closeModal('view'); }
+        if(!r.ok){ this.toast(d.error||'读取失败', true); this.closeModal('view'); return; }
+        this.modal.view.value = d.value; this.modal.view.meta = '当前值';
+      }catch(e){ this.toast(e.message, true); this.closeModal('view'); }
     },
     async openHist(full){
       this.modal.hist = {open:true, title:full, current:0, items:[]};
       try{
         const r = await fetch('/api/secrets/'+encodeURIComponent(full)+'?history=1');
         const d = await r.json().catch(()=>({}));
-        if(!r.ok){ this.toast('❌ '+(d.error||'历史读取失败'), true); this.closeModal('hist'); return; }
+        if(!r.ok){ this.toast(d.error||'历史读取失败', true); this.closeModal('hist'); return; }
         this.modal.hist.items = d;
         this.modal.hist.current = d.length ? d[0].version : 0;
-      }catch(e){ this.toast('❌ '+e.message, true); this.closeModal('hist'); }
+      }catch(e){ this.toast(e.message, true); this.closeModal('hist'); }
     },
     async doRollback(version){
       const full = this.modal.hist.title;
@@ -342,18 +371,17 @@ function mykeyApp(){
       try{
         const r = await fetch('/api/secrets/'+encodeURIComponent(full),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rollback_to:version})});
         const d = await r.json().catch(()=>({}));
-        if(!r.ok){ this.toast('❌ '+(d.error||'回滚失败'), true); return; }
-        this.toast('✅ 已回滚到 v'+version+'，当前版本 v'+d.version);
+        if(!r.ok){ this.toast(d.error||'回滚失败', true); return; }
+        this.toast('已回滚到 v'+version+'，当前是 v'+d.version);
         this.refreshList();
-      }catch(e){ this.toast('❌ '+e.message, true); }
+      }catch(e){ this.toast(e.message, true); }
     },
     async del(full){
-      if(!confirm('删除 '+full+' ？（含全部版本，不可恢复）')) return;
+      if(!confirm('删除 '+full+'？含全部历史版本，不可恢复。')) return;
       const r = await fetch('/api/secrets/'+encodeURIComponent(full),{method:'DELETE'});
-      if(!r.ok){ const d=await r.json().catch(()=>({})); this.toast('❌ '+(d.error||'删除失败'), true); return; }
-      this.toast('✅ 已删除 '+full); this.refreshList();
+      if(!r.ok){ const d=await r.json().catch(()=>({})); this.toast(d.error||'删除失败', true); return; }
+      this.toast('已删除 '+full); this.refreshList();
     },
-    // HTMX 片段里的按钮不内联 @click 表达式（全名含引号会炸编译），统一走容器委托。
     onRowClick(e){
       const btn = e.target.closest('button[data-act]'); if(!btn) return;
       const full = btn.dataset.full || '';
@@ -365,10 +393,10 @@ function mykeyApp(){
     },
     closeModal(which){ this.modal[which].open=false; },
     async copyText(text){
-      try{ await navigator.clipboard.writeText(text); this.toast('📋 已复制到剪贴板'); }
+      try{ await navigator.clipboard.writeText(text); this.toast('已复制'); }
       catch(e){
         const ta=document.createElement('textarea'); ta.value=text; document.body.appendChild(ta);
-        ta.select(); try{document.execCommand('copy'); this.toast('📋 已复制');}catch(_){ this.toast('复制失败，请手动选中复制', true); }
+        ta.select(); try{document.execCommand('copy'); this.toast('已复制');}catch(_){ this.toast('复制失败，请手动选中复制', true); }
         ta.remove();
       }
     },
