@@ -3,129 +3,383 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vault — 本地密钥管理器</title>
+<title>MyKey — 本地密钥管理器</title>
+<script src="/vendor/htmx.min.js"></script>
+<script defer src="/vendor/alpine.min.js"></script>
 <style>
-  :root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--txt:#c9d1d9;--dim:#8b949e;--accent:#58a6ff;--ok:#3fb950;--bad:#f85149}
-  *{box-sizing:border-box} body{margin:0;font:14px/1.6 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--txt)}
-  header{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
-  h1{font-size:16px;margin:0} .dim{color:var(--dim);font-size:12px}
-  main{max-width:860px;margin:20px auto;padding:0 16px}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:16px}
-  input,select,textarea{background:#0d1117;border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:8px 10px;width:100%}
-  input:focus{outline:1px solid var(--accent);border-color:var(--accent)}
-  button{background:#21262d;border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:7px 14px;cursor:pointer}
-  button:hover{border-color:var(--accent)} button.primary{background:#1f6feb;border-color:#1f6feb;color:#fff}
-  button.danger:hover{border-color:var(--bad);color:var(--bad)}
-  table{width:100%;border-collapse:collapse} th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
-  th{color:var(--dim);font-weight:600;font-size:12px}
-  .row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1}.row .narrow{flex:0 0 auto;width:auto}
+  :root{
+    --bg:#0b0e14; --bg2:#11161f; --panel:rgba(255,255,255,.04); --panel2:rgba(255,255,255,.06);
+    --line:rgba(255,255,255,.09); --txt:#e6edf3; --dim:#8b949e; --accent:#58a6ff; --accent2:#1f6feb;
+    --ok:#3fb950; --bad:#f85149; --warn:#d29922; --radius:14px;
+    --shadow:0 8px 32px rgba(0,0,0,.45);
+  }
+  @media (prefers-color-scheme: light){
+    :root{--bg:#f4f6fa;--bg2:#fff;--panel:#fff;--panel2:#eef2f7;--line:#dde3ea;--txt:#1c2534;--dim:#68707d;--shadow:0 8px 28px rgba(30,50,80,.10)}
+  }
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;color:var(--txt);font:15px/1.6 "Segoe UI",system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+    background:
+      radial-gradient(900px 500px at 15% -10%, rgba(88,166,255,.16), transparent 60%),
+      radial-gradient(800px 500px at 90% 0%, rgba(63,185,80,.10), transparent 55%),
+      var(--bg);}
+  header{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px);background:color-mix(in srgb, var(--bg) 72%, transparent);
+    border-bottom:1px solid var(--line);}
+  .bar{max-width:1020px;margin:0 auto;padding:14px 20px;display:flex;align-items:center;gap:14px}
+  .logo{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;font-size:20px;
+    background:linear-gradient(135deg,var(--accent2),#8957e5);box-shadow:0 4px 16px rgba(31,111,235,.4)}
+  h1{font-size:17px;margin:0;letter-spacing:.2px}
+  .sub{color:var(--dim);font-size:12px}
+  .spacer{flex:1}
+  .dot{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:6px;vertical-align:1px}
+  .dot.ok{background:var(--ok);box-shadow:0 0 8px var(--ok)} .dot.no{background:var(--bad)} .dot.wait{background:var(--warn)}
+  .badge{font-size:12px;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:4px 12px;background:var(--panel)}
+  main{max-width:1020px;margin:26px auto;padding:0 20px 60px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:20px;margin-bottom:18px;
+    box-shadow:var(--shadow);backdrop-filter:blur(8px)}
+  .card h2{font-size:15px;margin:0 0 14px;display:flex;align-items:center;gap:8px}
+  label{font-size:12px;color:var(--dim);display:block;margin-bottom:5px}
+  input,select{background:var(--bg2);border:1px solid var(--line);color:var(--txt);border-radius:9px;padding:10px 12px;width:100%;font-size:14px;transition:.15s}
+  input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent)}
+  input::placeholder{color:var(--dim)}
+  .row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1;min-width:150px}.row .narrow{flex:0 0 auto}
+  .btn{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--txt);border-radius:9px;
+    padding:9px 16px;font-size:13px;cursor:pointer;transition:.15s;white-space:nowrap}
+  .btn:hover{border-color:var(--accent);transform:translateY(-1px)}
+  .btn:active{transform:translateY(0)}
+  .btn-primary{background:linear-gradient(135deg,var(--accent2),#2f81f7);border-color:transparent;color:#fff;font-weight:600}
+  .btn-primary:hover{filter:brightness(1.12)}
+  .btn-ghost{background:transparent}
+  .btn-danger-ghost{background:transparent;color:var(--bad)}
+  .btn-danger-ghost:hover{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent)}
+  .btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
+  .group-head{display:flex;align-items:center;gap:10px;padding:16px 2px 8px}
+  .group-name{font-weight:700;font-size:13px;letter-spacing:.4px}
+  .group-count{font-size:11px;color:var(--dim);background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:1px 9px}
+  .secret-row{display:flex;align-items:center;gap:14px;padding:13px 14px;border:1px solid var(--line);border-radius:11px;
+    background:var(--panel);margin-bottom:8px;transition:.15s;flex-wrap:wrap}
+  .secret-row:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--line));background:var(--panel2)}
+  .secret-main{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto}
+  .secret-name{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:600;word-break:break-all}
+  .secret-meta{display:flex;flex-direction:column;align-items:flex-end;gap:0;font-size:12px}
+  .secret-note{color:var(--dim);max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .secret-actions{display:flex;gap:7px;flex-wrap:wrap}
+  .chip{font-size:11px;padding:2px 9px;border-radius:999px;border:1px solid var(--line);color:var(--dim);background:var(--bg2)}
+  .chip-ver{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+  .dim{color:var(--dim);font-size:12px}
+  .err{color:var(--bad)} .ok-txt{color:var(--ok)}
+  .hidden{display:none!important}
   .mono{font-family:ui-monospace,Menlo,Consolas,monospace;word-break:break-all}
-  .err{color:var(--bad)} .ok{color:var(--ok)} .hidden{display:none}
-  .badge{display:inline-block;padding:1px 8px;border:1px solid var(--line);border-radius:20px;font-size:12px;color:var(--dim)}
+  .empty-state{text-align:center;padding:48px 20px;color:var(--dim)}
+  .empty-icon{font-size:44px;margin-bottom:10px;opacity:.8}
+  /* 模态框 */
+  .modal-back{position:fixed;inset:0;background:rgba(3,6,12,.62);backdrop-filter:blur(6px);z-index:50;
+    display:flex;align-items:center;justify-content:center;padding:18px}
+  .modal{background:var(--bg2);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);
+    width:min(560px,100%);max-height:86vh;overflow:auto;padding:22px}
+  .modal h3{margin:0 0 4px;font-size:16px;word-break:break-all}
+  .value-box{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px;margin:12px 0;
+    font-family:ui-monospace,Menlo,Consolas,monospace;word-break:break-all;font-size:14px}
+  .ver-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-top:8px;background:var(--panel)}
+  .ver-row.cur{border-color:color-mix(in srgb,var(--ok) 50%,var(--line))}
+  /* Toast */
+  .toast-wrap{position:fixed;right:18px;bottom:18px;z-index:80;display:flex;flex-direction:column;gap:8px}
+  .toast{background:var(--bg2);border:1px solid var(--line);border-left:3px solid var(--ok);border-radius:10px;
+    padding:11px 16px;box-shadow:var(--shadow);font-size:13px;max-width:340px}
+  .toast.bad{border-left-color:var(--bad)}
+  .htmx-indicator{opacity:0;transition:opacity .2s}
+  .htmx-request .htmx-indicator{opacity:1}
+  kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 6px;font-size:11px;font-family:inherit}
+  .search-wrap{position:relative}
+  .search-wrap input{padding-left:36px}
+  .search-wrap::before{content:"🔍";position:absolute;left:12px;top:50%;transform:translateY(-50%);font-size:13px;opacity:.6;pointer-events:none}
+  @media (max-width:640px){ .secret-meta{align-items:flex-start} }
 </style>
 </head>
 <body>
 <header>
-  <h1>🔐 Vault <span class="dim">本地密钥管理器（信封加密 · 只读 token 给 AI）</span></h1>
-  <span id="status" class="badge">…</span>
-</header>
-<main>
-  <div id="unlockCard" class="card">
-    <div style="margin-bottom:10px">输入主密码解锁（密码只在内存，不落盘）</div>
-    <div class="row">
-      <input id="pw" type="password" placeholder="主密码" autocomplete="current-password">
-      <button id="unlockBtn" class="primary narrow">解锁</button>
+  <div class="bar">
+    <div class="logo">🔐</div>
+    <div>
+      <h1>MyKey</h1>
+      <div class="sub">本地密钥管理器 · 信封加密 · 单人版</div>
     </div>
-    <div id="unlockErr" class="err" style="margin-top:8px"></div>
+    <div class="spacer"></div>
+    <span class="badge"><span id="statusDot" class="dot wait"></span><span id="statusTxt">连接中…</span></span>
+  </div>
+</header>
+
+<main x-data="mykeyApp()" x-init="init()">
+  <!-- 解锁 -->
+  <div class="card" x-show="!unlocked && initialized" x-cloak>
+    <h2>🔓 解锁你的密钥库</h2>
+    <p class="dim" style="margin-top:0">主密码只在内存中派生密钥，不落盘。关闭页面即锁定。</p>
+    <form @submit.prevent="unlock()">
+      <div class="row">
+        <input type="password" x-model="password" placeholder="主密码" autocomplete="current-password" id="pwInput">
+        <button class="btn btn-primary narrow" :disabled="busy || !password" x-text="busy ? '解锁中…' : '解锁'"></button>
+      </div>
+    </form>
+    <p class="err" x-show="errText" x-text="errText" style="margin-bottom:0"></p>
   </div>
 
-  <div id="app" class="hidden">
-    <div class="card">
-      <div class="row" style="align-items:end">
-        <div style="flex:2"><label class="dim">名称</label><input id="fName" placeholder="例如 cloudflare（同组可同名）"></div>
-        <div><label class="dim">分组（项目/环境）</label><input id="fGroup" placeholder="例如 cloudflare/prod"></div>
-        <div><label class="dim">类型</label><input id="fKind" placeholder="api_key / password …"></div>
-        <div><label class="dim">备注</label><input id="fNote" placeholder="可选"></div>
-      </div>
-      <div class="row" style="margin-top:10px">
-        <div style="flex:3"><label class="dim">值</label><input id="fValue" type="password" placeholder="粘贴密钥（界面里点“显示”可核对）"></div>
-        <button id="toggleVal" class="narrow" type="button">显示</button>
-        <button id="saveBtn" class="primary narrow">保存</button>
-      </div>
-      <div id="saveMsg" style="margin-top:8px"></div>
-    </div>
+  <div class="card" x-show="initialized && !unlocked" x-cloak>
+    <h2>👋 欢迎使用 MyKey</h2>
+    <p style="margin:0">这是你第一次使用。先在终端设置主密码：</p>
+    <div class="value-box">cd ~/mykey && ./mykey init</div>
+    <p class="dim" style="margin-bottom:0">设置完成后刷新本页即可解锁管理。</p>
+  </div>
 
-    <div class="card">
-      <div class="row" style="margin-bottom:10px">
-        <input id="q" placeholder="搜索名称/备注…">
-        <button id="reloadBtn" class="narrow">刷新</button>
+  <template x-if="unlocked">
+    <div>
+      <!-- 新增/编辑 -->
+      <div class="card">
+        <h2>➕ <span x-text="editing ? '编辑密钥' : '新增密钥'"></span>
+          <span class="spacer"></span>
+          <button class="btn btn-ghost" x-show="editing" @click="resetForm()">取消编辑</button>
+        </h2>
+        <form @submit.prevent="save()">
+          <div class="row" style="align-items:end">
+            <div style="flex:2"><label>名称</label><input x-model="form.name" placeholder="例如 cloudflare（同组可同名）"></div>
+            <div><label>分组（项目/环境）</label><input x-model="form.group" placeholder="例如 cloudflare/prod"></div>
+            <div><label>类型</label>
+              <select x-model="form.kind">
+                <option value="api_key">api_key</option>
+                <option value="password">password</option>
+                <option value="token">token</option>
+                <option value="secret">secret</option>
+                <option value="conn">conn</option>
+              </select>
+            </div>
+            <div><label>备注</label><input x-model="form.note" placeholder="可选"></div>
+          </div>
+          <div class="row" style="margin-top:12px;align-items:end">
+            <div style="flex:3"><label>值（密钥本身）</label><input :type="showVal ? 'text' : 'password'" x-model="form.value" placeholder="粘贴密钥"></div>
+            <button type="button" class="btn narrow" @click="showVal=!showVal" x-text="showVal ? '隐藏' : '显示'"></button>
+            <button class="btn btn-primary narrow" :disabled="busy || !form.name || !form.value" x-text="busy ? '保存中…' : (editing ? '更新' : '保存')"></button>
+          </div>
+        </form>
       </div>
-      <table>
-        <thead><tr><th>名称</th><th>类型</th><th>更新</th><th>备注</th><th style="width:230px">操作</th></tr></thead>
-        <tbody id="tbody"></tbody>
-      </table>
-      <div id="empty" class="dim hidden" style="padding:12px 0">暂无密钥。用上面表单新增第一个。</div>
+
+      <!-- 列表 -->
+      <div class="card">
+        <div class="row" style="align-items:center;margin-bottom:6px">
+          <div class="search-wrap" style="flex:3">
+            <input x-model="query" @input="applySearch()" placeholder="搜索名称/分组/备注…（按 / 快速聚焦）" id="searchInput">
+          </div>
+          <button class="btn narrow" @click="refreshList()">↻ 刷新</button>
+          <span class="htmx-indicator dim">加载中…</span>
+        </div>
+        <p class="dim" style="margin:4px 0 8px">快捷键 <kbd>/</kbd> 聚焦搜索 · <kbd>Esc</kbd> 关闭弹窗 · 列表里点“历史”可回滚旧版本</p>
+        <div id="secretList"
+             hx-get="/partials/secrets"
+             hx-trigger="load, refreshSecrets from:body"
+             hx-swap="innerHTML"
+             @click="onRowClick($event)">
+        </div>
+      </div>
+
+      <p class="dim">提示：给 AI 用时在终端执行 <span class="mono">mykey token create --name ai</span> 签发只读 token，AI 用 <span class="mono">mykey get 名称 --token vlt_…</span> 取值，不需要你的主密码。</p>
     </div>
-    <div class="dim">提示：给 AI 用时在终端执行 <span class="mono">mykey token create --name ai</span> 签发只读 token，AI 侧用 <span class="mono">mykey get 名称 --token vlt_…</span>，不需要你的主密码。</div>
+  </template>
+
+  <!-- 查看值模态 -->
+  <template x-teleport="body">
+    <div class="modal-back" x-show="modal.view.open" x-cloak @keydown.escape.window="closeModal('view')">
+      <div class="modal" @click.outside="closeModal('view')">
+        <h3 x-text="modal.view.title"></h3>
+        <div class="dim" x-text="modal.view.meta"></div>
+        <div class="value-box" x-text="modal.view.value || '…'"></div>
+        <div class="row">
+          <button class="btn btn-primary" @click="copyText(modal.view.value)">📋 复制到剪贴板</button>
+          <button class="btn" @click="closeModal('view')">关闭</button>
+        </div>
+        <p class="dim" style="margin-bottom:0">明文只在本页内存显示，关闭即消失。</p>
+      </div>
+    </div>
+  </template>
+
+  <!-- 历史/回滚模态 -->
+  <template x-teleport="body">
+    <div class="modal-back" x-show="modal.hist.open" x-cloak @keydown.escape.window="closeModal('hist')">
+      <div class="modal" @click.outside="closeModal('hist')">
+        <h3>🕰️ 版本历史 <span class="dim" x-text="modal.hist.title"></span></h3>
+        <div class="dim">点“回滚到这版”会把该版本的值写为当前值（生成新版本，不覆盖历史）。</div>
+        <template x-for="v in modal.hist.items" :key="v.version">
+          <div class="ver-row" :class="{cur: v.version === modal.hist.current}">
+            <span class="chip chip-ver" x-text="'v'+v.version"></span>
+            <span x-text="v.action"></span>
+            <span class="dim" x-text="fmtTime(v.created_at)"></span>
+            <span class="spacer"></span>
+            <span class="chip" x-show="v.version === modal.hist.current">当前</span>
+            <button class="btn btn-ghost" x-show="v.version !== modal.hist.current" @click="doRollback(v.version)">回滚到这版</button>
+          </div>
+        </template>
+        <p class="dim" x-show="!modal.hist.items.length">暂无历史版本。</p>
+        <div style="margin-top:14px;text-align:right"><button class="btn" @click="closeModal('hist')">关闭</button></div>
+      </div>
+    </div>
+  </template>
+
+  <!-- Toast -->
+  <div class="toast-wrap">
+    <template x-for="t in toasts" :key="t.id">
+      <div class="toast" :class="{bad: t.bad}" x-text="t.text" x-transition></div>
+    </template>
   </div>
 </main>
+
 <script>
-const $=id=>document.getElementById(id);
-const api=async(m,u,b)=>{const r=await fetch(u,{method:m,headers:{"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});const t=await r.text();try{return{r,d:JSON.parse(t)}}catch{return{r,d:t}}};
-function fmt(ts){if(!ts)return"-";const d=new Date(ts*1000);return d.toLocaleString("zh-CN",{hour12:false})}
-async function refreshStatus(){const{r,d}=await api("GET","/api/status");$("status").textContent=!d.initialized?"未初始化":(d.unlocked?"已解锁":"已锁定");$("unlockCard").classList.toggle("hidden",!!d.unlocked);$("app").classList.toggle("hidden",!d.unlocked);if(d.unlocked)load();}
-async function unlock(){const pw=$("pw").value;const{r,d}=await api("POST","/api/unlock",{password:pw});if(!r.ok){$("unlockErr").textContent=d.error||"解锁失败";return}$("unlockErr").textContent="";$("pw").value="";refreshStatus();}
-async function load(){
-  const{r,d}=await api("GET","/api/secrets");if(!r.ok)return;
-  const q=($("q").value||"").toLowerCase();
-  const tb=$("tbody");tb.innerHTML="";
-  let n=0, lastG=null;
-  for(const s of d){
-    const full=s.full_name||s.name;
-    if(q&&!(full.toLowerCase().includes(q)||(s.note||"").toLowerCase().includes(q)))continue; n++;
-    if(s.group!==lastG){ lastG=s.group;
-      const gr=document.createElement("tr");
-      gr.innerHTML=`<td colspan="5" class="dim" style="padding-top:14px"><b>${esc(s.group||"（未分组）")}</b></td>`;
-      tb.appendChild(gr);
+function mykeyApp(){
+  return {
+    initialized:false, unlocked:false, busy:false, errText:'',
+    password:'', query:'', showVal:false, editing:false,
+    form:{name:'',group:'',kind:'api_key',note:'',value:''},
+    modal:{
+      view:{open:false,title:'',meta:'',value:''},
+      hist:{open:false,title:'',current:0,items:[]}
+    },
+    toasts:[], _toastId:0,
+    async init(){
+      const r = await fetch('/api/status'); const d = await r.json().catch(()=>({}));
+      this.initialized = !!d.initialized; this.unlocked = !!d.unlocked;
+      this.setStatus(d);
+      if(this.unlocked){ this.$nextTick(()=>this.refreshList()); }
+      document.addEventListener('keydown', e=>{
+        if(e.key==='/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){
+          e.preventDefault(); const el=document.getElementById('searchInput'); if(el) el.focus();
+        }
+      });
+    },
+    setStatus(d){
+      const dot=document.getElementById('statusDot'), txt=document.getElementById('statusTxt');
+      if(!d || d.initialized===undefined){ dot.className='dot no'; txt.textContent='未连接'; return; }
+      if(!d.initialized){ dot.className='dot wait'; txt.textContent='未初始化'; }
+      else if(d.unlocked){ dot.className='dot ok'; txt.textContent='已解锁'; }
+      else { dot.className='dot wait'; txt.textContent='已锁定'; }
+    },
+    async unlock(){
+      this.busy=true; this.errText='';
+      try{
+        const r = await fetch('/api/unlock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:this.password})});
+        const d = await r.json().catch(()=>({}));
+        if(!r.ok){ this.errText = d.error || '解锁失败'; return; }
+        this.password=''; this.unlocked=true; this.setStatus({initialized:true,unlocked:true});
+        this.toast('✅ 已解锁');
+        this.$nextTick(()=>{ this.refreshList(); const el=document.getElementById('searchInput'); if(el) el.focus(); });
+      }catch(e){ this.errText='网络错误：'+e.message; }
+      finally{ this.busy=false; }
+    },
+    refreshList(){
+      // HTMX 只处理静态存在的元素；Alpine x-if 动态插入后需手动 process 一次。
+      if(window.htmx){ try{ htmx.process(document.body); }catch(e){} }
+      // 监听 body 上的 refreshSecrets 事件重新拉片段
+      document.body.dispatchEvent(new CustomEvent('refreshSecrets'));
+    },
+    applySearch(){
+      const q = (this.query||'').trim().toLowerCase();
+      document.querySelectorAll('.secret-row').forEach(row=>{
+        const hit = !q || (row.dataset.search||'').includes(q);
+        row.style.display = hit ? '' : 'none';
+      });
+      // 分组头：组内全隐藏时一并隐藏（简单处理：无可见子行则隐藏头）
+      document.querySelectorAll('.group-head').forEach(head=>{
+        let n = head.nextElementSibling, any=false;
+        while(n && !n.classList.contains('group-head')){
+          if(n.classList.contains('secret-row') && n.style.display!=='none'){ any=true; break; }
+          n = n.nextElementSibling;
+        }
+        head.style.display = any ? '' : 'none';
+      });
+    },
+    resetForm(){
+      this.form={name:'',group:'',kind:'api_key',note:'',value:''};
+      this.editing=false; this.showVal=false;
+    },
+    fillForm(full){
+      const i = full.lastIndexOf('/');
+      this.form.name = i>=0 ? full.slice(i+1) : full;
+      this.form.group = i>=0 ? full.slice(0,i) : '';
+      this.editing = true; this.showVal = true;
+      window.scrollTo({top:0,behavior:'smooth'});
+      this.toast('已填入表单，修改值后点“更新”（会生成新版本）');
+    },
+    async save(){
+      this.busy=true;
+      try{
+        const body = {name:this.form.name.trim(), group:this.form.group.trim(), kind:this.form.kind||'secret',
+                      note:this.form.note.trim(), value:this.form.value};
+        // 保留既有 kind/note：编辑时表单已带（fillForm 带入旧 kind/note 时由表单承载）
+        const r = await fetch('/api/secrets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+        const d = await r.json().catch(()=>({}));
+        if(!r.ok){ this.toast('❌ '+(d.error||'保存失败'), true); return; }
+        this.toast('✅ 已保存 '+(this.form.group?this.form.group+'/':'')+this.form.name);
+        this.resetForm(); this.refreshList();
+      }catch(e){ this.toast('❌ 网络错误：'+e.message, true); }
+      finally{ this.busy=false; }
+    },
+    async openView(full){
+      this.modal.view = {open:true, title:full, meta:'加载中…', value:''};
+      try{
+        const r = await fetch('/api/secrets/'+encodeURIComponent(full));
+        const d = await r.json().catch(()=>({}));
+        if(!r.ok){ this.toast('❌ '+(d.error||'读取失败'), true); this.closeModal('view'); return; }
+        this.modal.view.value = d.value; this.modal.view.meta = '当前值（已解密显示）';
+      }catch(e){ this.toast('❌ '+e.message, true); this.closeModal('view'); }
+    },
+    async openHist(full){
+      this.modal.hist = {open:true, title:full, current:0, items:[]};
+      try{
+        const r = await fetch('/api/secrets/'+encodeURIComponent(full)+'?history=1');
+        const d = await r.json().catch(()=>({}));
+        if(!r.ok){ this.toast('❌ '+(d.error||'历史读取失败'), true); this.closeModal('hist'); return; }
+        this.modal.hist.items = d;
+        this.modal.hist.current = d.length ? d[0].version : 0;
+      }catch(e){ this.toast('❌ '+e.message, true); this.closeModal('hist'); }
+    },
+    async doRollback(version){
+      const full = this.modal.hist.title;
+      this.closeModal('hist');
+      try{
+        const r = await fetch('/api/secrets/'+encodeURIComponent(full),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rollback_to:version})});
+        const d = await r.json().catch(()=>({}));
+        if(!r.ok){ this.toast('❌ '+(d.error||'回滚失败'), true); return; }
+        this.toast('✅ 已回滚到 v'+version+'，当前版本 v'+d.version);
+        this.refreshList();
+      }catch(e){ this.toast('❌ '+e.message, true); }
+    },
+    async del(full){
+      if(!confirm('删除 '+full+' ？（含全部版本，不可恢复）')) return;
+      const r = await fetch('/api/secrets/'+encodeURIComponent(full),{method:'DELETE'});
+      if(!r.ok){ const d=await r.json().catch(()=>({})); this.toast('❌ '+(d.error||'删除失败'), true); return; }
+      this.toast('✅ 已删除 '+full); this.refreshList();
+    },
+    // HTMX 片段里的按钮不内联 @click 表达式（全名含引号会炸编译），统一走容器委托。
+    onRowClick(e){
+      const btn = e.target.closest('button[data-act]'); if(!btn) return;
+      const full = btn.dataset.full || '';
+      const act = btn.dataset.act;
+      if(act==='view') this.openView(full);
+      else if(act==='hist') this.openHist(full);
+      else if(act==='fill') this.fillForm(full);
+      else if(act==='del') this.del(full);
+    },
+    closeModal(which){ this.modal[which].open=false; },
+    async copyText(text){
+      try{ await navigator.clipboard.writeText(text); this.toast('📋 已复制到剪贴板'); }
+      catch(e){
+        const ta=document.createElement('textarea'); ta.value=text; document.body.appendChild(ta);
+        ta.select(); try{document.execCommand('copy'); this.toast('📋 已复制');}catch(_){ this.toast('复制失败，请手动选中复制', true); }
+        ta.remove();
+      }
+    },
+    fmtTime(ts){ if(!ts) return '-'; return new Date(ts*1000).toLocaleString('zh-CN',{hour12:false}); },
+    toast(text, bad){
+      const id=++this._toastId;
+      this.toasts.push({id,text,bad:!!bad});
+      setTimeout(()=>{ this.toasts = this.toasts.filter(t=>t.id!==id); }, 3400);
     }
-    const tr=document.createElement("tr");
-    tr.innerHTML=`<td class="mono">${esc(s.name)}</td><td>${esc(s.kind||"')}</td><td class="dim">v${s.version||1} · ${fmt(s.updated_at)}</td><td class="dim">${esc(s.note||"")}</td>
-      <td><button data-a="view" data-n="${esc(full)}">查看</button> <button data-a="hist" data-n="${esc(full)}">历史</button> <button data-a="fill" data-n="${esc(full)}">填入表单</button> <button data-a="del" class="danger" data-n="${esc(full)}">删除</button></td>`;
-    tb.appendChild(tr);
   }
-  $("empty").classList.toggle("hidden",n!==0);
 }
-function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-$("unlockBtn").onclick=unlock;
-$("pw").addEventListener("keydown",e=>{if(e.key==="Enter")unlock()});
-$("reloadBtn").onclick=load; $("q").oninput=load;
-$("toggleVal").onclick=()=>{const i=$("fValue");i.type=i.type==="password"?"text":"password";$("toggleVal").textContent=i.type==="password"?"显示":"隐藏"};
-$("saveBtn").onclick=async()=>{
-  const body={name:$("fName").value.trim(),group:$("fGroup").value.trim(),kind:$("fKind").value.trim()||"secret",note:$("fNote").value.trim(),value:$("fValue").value};
-  if(!body.name||!body.value){$("saveMsg").innerHTML='<span class="err">名称和值不能为空</span>';return}
-  const{r,d}=await api("POST","/api/secrets",body);
-  $("saveMsg").innerHTML=r.ok?'<span class="ok">✅ 已保存</span>':'<span class="err">'+esc(d.error||"保存失败")+"</span>";
-  if(r.ok){$("fValue").value="";load();}
-};
-$("tbody").addEventListener("click",async e=>{
-  const b=e.target.closest("button");if(!b)return;const n=b.dataset.n,a=b.dataset.a;
-  if(a==="del"){if(!confirm("删除 "+n+" ？"))return;const{r}=await api("DELETE","/api/secrets/"+encodeURIComponent(n));if(r.ok)load();return}
-  if(a==="hist"){
-    const{r,d}=await api("GET","/api/secrets/"+encodeURIComponent(n)+"?history=1");if(!r.ok)return;
-    if(!d.length){alert("暂无历史版本");return}
-    const lines=d.map(v=>`v${v.version}  ${v.action}  ${fmt(v.created_at)}`).join("\n");
-    const pick=prompt("版本历史（"+n+"）：\n"+lines+"\n\n输入要回滚到的版本号（取消=不回滚）:","");
-    if(!pick)return; const to=parseInt(pick,10); if(!to||to<=0){alert("版本号不对");return}
-    if(!confirm("把 "+n+" 回滚到 v"+to+" 的值？（会生成新版本，可再改回）"))return;
-    const{r2,d2}=await api("POST","/api/secrets/"+encodeURIComponent(n),{rollback_to:to});
-    if(r2.ok){alert("✅ 已回滚，当前版本 v"+d2.version);load()}else{alert("❌ "+(d2.error||"回滚失败"))}
-    return;
-  }
-  const{r,d}=await api("GET","/api/secrets/"+encodeURIComponent(n));if(!r.ok)return;
-  if(a==="view"){prompt("复制这个值（"+n+"）:",d.value)}
-  if(a==="fill"){const i=n.lastIndexOf("/");$("fName").value=i>=0?n.slice(i+1):n;$("fGroup").value=i>=0?n.slice(0,i):"";$("fValue").value=d.value;$("fValue").type="text";$("fName").focus()}
-});
-refreshStatus();
 </script>
 </body>
 </html>

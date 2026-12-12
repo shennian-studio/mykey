@@ -3,6 +3,7 @@ package main
 import (
 	_ "embed"
 	"fmt"
+	"html"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -10,10 +11,17 @@ import (
 
 	"mykey/internal/crypto"
 	"mykey/internal/mykey"
+	"mykey/internal/store"
 )
 
 //go:embed web/index.html
 var webIndexHTML []byte
+
+//go:embed web/vendor/alpine.min.js
+var webAlpineJS []byte
+
+//go:embed web/vendor/htmx.min.js
+var webHtmxJS []byte
 
 func defaultPaths() (dbPath, rootPath string) {
 	home, _ := os.UserHomeDir()
@@ -546,7 +554,7 @@ func cmdWeb(args []string) {
 	defer svc.Close()
 
 	mux := http.NewServeMux()
-	// 静态 UI（内嵌单文件）
+	// 静态 UI（内嵌单文件 + vendored 的 Alpine/HTMX）
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
@@ -554,6 +562,74 @@ func cmdWeb(args []string) {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(webIndexHTML)
+	})
+	mux.HandleFunc("/vendor/alpine.min.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		_, _ = w.Write(webAlpineJS)
+	})
+	mux.HandleFunc("/vendor/htmx.min.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		_, _ = w.Write(webHtmxJS)
+	})
+
+	// HTMX 片段：服务端渲染密钥列表（分组折叠 + 版本徽标）。
+	// Alpine 在状态变化时 dispatch "refreshSecrets" 事件触发重新拉取（morph 合并）。
+	mux.HandleFunc("/partials/secrets", func(w http.ResponseWriter, r *http.Request) {
+		if !svc.Unlocked() {
+			writeErr(w, 401, "未解锁")
+			return
+		}
+		secs, err := svc.DB.ListSecrets()
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if len(secs) == 0 {
+			_, _ = w.Write([]byte(`<div class="empty-state"><div class="empty-icon">🔐</div><p>暂无密钥</p><p class="dim">用上方表单新增第一个。</p></div>`))
+			return
+		}
+		lastG := "\x00unset"
+		for _, s := range secs {
+			ver := s.Version
+			if ver <= 0 {
+				ver = 1
+			}
+			if s.Group != lastG {
+				lastG = s.Group
+				label := s.Group
+				if label == "" {
+					label = "未分组"
+				}
+				fmt.Fprintf(w, `<div class="group-head" data-group="%s"><span class="group-name">%s</span><span class="group-count">%d</span></div>`,
+					html.EscapeString(s.Group), html.EscapeString(label), countGroup(secs, s.Group))
+			}
+			fmt.Fprintf(w, `<div class="secret-row" data-full="%s" data-search="%s">
+				<div class="secret-main">
+					<span class="secret-name">%s</span>
+					<span class="chip">%s</span>
+					<span class="chip chip-ver">v%d</span>
+				</div>
+				<div class="secret-meta">
+					<span class="dim">%s</span>
+					<span class="secret-note">%s</span>
+				</div>
+				<div class="secret-actions">
+					<button class="btn btn-ghost" data-act="view" data-full="%s">查看</button>
+					<button class="btn btn-ghost" data-act="hist" data-full="%s">历史</button>
+					<button class="btn btn-ghost" data-act="fill" data-full="%s">填入</button>
+					<button class="btn btn-danger-ghost" data-act="del" data-full="%s">删除</button>
+				</div>
+			</div>`,
+				html.EscapeString(s.FullName()),
+				html.EscapeString(strings.ToLower(s.FullName()+" "+s.Note)),
+				html.EscapeString(s.Name),
+				html.EscapeString(s.Kind),
+				ver,
+				html.EscapeString(crypto.FormatTime(s.UpdatedAt)),
+				html.EscapeString(s.Note),
+				html.EscapeString(s.FullName()), html.EscapeString(s.FullName()), html.EscapeString(s.FullName()), html.EscapeString(s.FullName()))
+		}
 	})
 
 	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
@@ -694,4 +770,15 @@ func cmdWeb(args []string) {
 	if err := http.ListenAndServe(addr, mux); err != nil {
 		fatal(err)
 	}
+}
+
+// countGroup 统计某分组的条目数（片段渲染时显示计数徽标）。
+func countGroup(secs []store.Secret, g string) int {
+	n := 0
+	for _, s := range secs {
+		if s.Group == g {
+			n++
+		}
+	}
+	return n
 }
