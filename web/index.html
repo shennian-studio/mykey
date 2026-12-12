@@ -24,6 +24,7 @@
   }
   *{box-sizing:border-box}
   html{scrollbar-color:var(--line2) transparent}
+  [x-cloak]{display:none!important}
   body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
   a{color:var(--accent)}
   ::selection{background:var(--accent);color:#fff}
@@ -267,6 +268,8 @@ function mykeyApp(){
           e.preventDefault(); const el=document.getElementById('searchInput'); if(el) el.focus();
         }
       });
+      // 列表被 HTMX 替换后，必须重新应用搜索过滤（否则看起来像"搜索失效"）。
+      document.body.addEventListener('htmx:afterSwap', ()=>this.applySearch());
     },
     setStatus(d){
       const dot=document.getElementById('statusDot'), txt=document.getElementById('statusTxt');
