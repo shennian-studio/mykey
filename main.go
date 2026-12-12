@@ -372,6 +372,11 @@ func cmdHistory(args []string) {
 		fatal(err)
 	}
 	defer svc.Close()
+	// history 需要主密码（token 只读当前值，不给历史）。
+	if flagVal(args, "--token") != "" || os.Getenv("VAULT_TOKEN") != "" {
+		fmt.Fprintln(os.Stderr, "错误: history 需要主密码（只读 token 只能取当前值）")
+		os.Exit(1)
+	}
 	if err := unlockWithPassword(svc); err != nil {
 		fatal(err)
 	}
