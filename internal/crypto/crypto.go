@@ -39,8 +39,10 @@ func NewSalt() ([]byte, error) {
 // KEK 有两把：KEK-你（主密码派生） + KEK-服务（root key 文件）。
 // 于是：你解锁走主密码；AI 走只读 token → 服务端用 root key 解 DEK → 值。全程不需要主密码。
 
-// EncryptValue 用 DEK 加密明文，返回 ciphertext（nonce 已拼在前面）。
-func EncryptValue(dek, plaintext []byte) ([]byte, error) {
+// EncryptValue 用 DEK 加密明文。
+// v1 格式: "v1:" + nonce(12) + ciphertext+tag，AAD 绑定 fullName+version 防搬运替换。
+// 旧裸格式（无前缀）仍可解密（迁移窗口兼容）。
+func EncryptValue(dek, plaintext, aad []byte) ([]byte, error) {
 	block, err := aes.NewCipher(dek)
 	if err != nil {
 		return nil, err
@@ -53,10 +55,14 @@ func EncryptValue(dek, plaintext []byte) ([]byte, error) {
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
 	}
-	return gcm.Seal(nonce, nonce, plaintext, nil), nil
+	body := gcm.Seal(nonce, nonce, plaintext, aad)
+	out := make([]byte, 0, len("v1:")+len(body))
+	out = append(out, []byte("v1:")...)
+	out = append(out, body...)
+	return out, nil
 }
 
-func DecryptValue(dek, ciphertext []byte) ([]byte, error) {
+func DecryptValue(dek, ciphertext, aad []byte) ([]byte, error) {
 	block, err := aes.NewCipher(dek)
 	if err != nil {
 		return nil, err
@@ -65,15 +71,26 @@ func DecryptValue(dek, ciphertext []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(ciphertext) < gcm.NonceSize() {
+	body := ciphertext
+	if len(body) >= 3 && string(body[:3]) == "v1:" {
+		body = body[3:]
+		// v1 必须有 AAD 校验；aad 为空说明调用方没传上下文，直接拒绝（防降级绕过）。
+		if len(aad) == 0 {
+			return nil, errors.New("v1 cipher requires AAD")
+		}
+	} else {
+		// 旧裸格式：无 AAD（历史数据），仍可解。
+		aad = nil
+	}
+	if len(body) < gcm.NonceSize() {
 		return nil, errors.New("ciphertext too short")
 	}
-	nonce, ct := ciphertext[:gcm.NonceSize()], ciphertext[gcm.NonceSize():]
-	return gcm.Open(nil, nonce, ct, nil)
+	nonce, ct := body[:gcm.NonceSize()], body[gcm.NonceSize():]
+	return gcm.Open(nil, nonce, ct, aad)
 }
 
-// WrapDEK 用 KEK 包装 DEK（AES-256-GCM，nonce 拼在前面）。
-func WrapDEK(kek, dek []byte) ([]byte, error) {
+// WrapDEK 用 KEK 包装 DEK（v1 前缀 + AAD 绑定 fullName+version）。
+func WrapDEK(kek, dek, aad []byte) ([]byte, error) {
 	block, err := aes.NewCipher(kek)
 	if err != nil {
 		return nil, err
@@ -86,10 +103,14 @@ func WrapDEK(kek, dek []byte) ([]byte, error) {
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
 	}
-	return gcm.Seal(nonce, nonce, dek, nil), nil
+	body := gcm.Seal(nonce, nonce, dek, aad)
+	out := make([]byte, 0, len("v1:")+len(body))
+	out = append(out, []byte("v1:")...)
+	out = append(out, body...)
+	return out, nil
 }
 
-func UnwrapDEK(kek, wrapped []byte) ([]byte, error) {
+func UnwrapDEK(kek, wrapped, aad []byte) ([]byte, error) {
 	block, err := aes.NewCipher(kek)
 	if err != nil {
 		return nil, err
@@ -98,11 +119,20 @@ func UnwrapDEK(kek, wrapped []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(wrapped) < gcm.NonceSize() {
+	body := wrapped
+	if len(body) >= 3 && string(body[:3]) == "v1:" {
+		body = body[3:]
+		if len(aad) == 0 {
+			return nil, errors.New("v1 wrapped dek requires AAD")
+		}
+	} else {
+		aad = nil
+	}
+	if len(body) < gcm.NonceSize() {
 		return nil, errors.New("wrapped dek too short")
 	}
-	nonce, ct := wrapped[:gcm.NonceSize()], wrapped[gcm.NonceSize():]
-	return gcm.Open(nil, nonce, ct, nil)
+	nonce, ct := body[:gcm.NonceSize()], body[gcm.NonceSize():]
+	return gcm.Open(nil, nonce, ct, aad)
 }
 
 func NewDEK() ([]byte, error) {
@@ -151,16 +181,28 @@ func TokenValid(storedHash, presented string) bool {
 
 const VerifyPlaintext = "mykey-verify-v1"
 
+var verifierAAD = []byte("mykey-verify")
+
 func MakeVerifier(kek []byte) ([]byte, error) {
-	return EncryptValue(kek, []byte(VerifyPlaintext))
+	return EncryptValue(kek, []byte(VerifyPlaintext), verifierAAD)
 }
 
 func VerifyKEK(kek, verifier []byte) bool {
-	pt, err := DecryptValue(kek, verifier)
+	pt, err := DecryptValue(kek, verifier, verifierAAD)
 	if err != nil {
+		// 兼容旧 verifier（v1 改名前生成的裸密文）：无 AAD 再试一次。
+		if pt2, err2 := DecryptValue(kek, verifier, nil); err2 == nil {
+			return string(pt2) == VerifyPlaintext
+		}
 		return false
 	}
 	return string(pt) == VerifyPlaintext
+}
+
+// BuildAAD 构造秘密值的绑定上下文：fullName + 版本。
+// 密文被搬到别的条目/版本上时 AAD 对不上，解密直接失败（防替换攻击）。
+func BuildAAD(fullName string, version int) []byte {
+	return []byte(fmt.Sprintf("mykey:%s:v%d", fullName, version))
 }
 
 // ---------- 工具 ----------

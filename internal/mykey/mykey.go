@@ -132,31 +132,63 @@ func (s *Service) SetSecretGrouped(actor, group, name, kind, note, value string)
 	if group == "" {
 		group, name = store.SplitFullName(name)
 	}
+	now := crypto.NowUnix()
+
+	// 先取旧行：算新版本号、保 created_at/id，并把旧密文三件套归档进版本表。
+	old, _ := s.DB.GetSecretByGroup(group, name) // 不存在时为 nil
+	newVersion := 1
+	createdAt := now
+	var secretID int64
+	if old != nil {
+		newVersion = old.Version + 1
+		createdAt = old.CreatedAt
+		secretID = old.ID
+	}
+
 	dek, err := crypto.NewDEK()
 	if err != nil {
 		return err
 	}
-	ct, err := crypto.EncryptValue(dek, []byte(value))
+	fullName := name
+	if group != "" {
+		fullName = group + "/" + name
+	}
+	aad := crypto.BuildAAD(fullName, newVersion)
+	ct, err := crypto.EncryptValue(dek, []byte(value), aad)
 	if err != nil {
 		return err
 	}
-	wYou, err := crypto.WrapDEK(s.kekYou, dek)
+	wYou, err := crypto.WrapDEK(s.kekYou, dek, aad)
 	if err != nil {
 		return err
 	}
-	wSvc, err := crypto.WrapDEK(s.RootKey, dek)
+	wSvc, err := crypto.WrapDEK(s.RootKey, dek, aad)
 	if err != nil {
 		return err
 	}
-	now := crypto.NowUnix()
-	sec := &store.Secret{Name: name, Group: group, Kind: kind, Note: note, Cipher: ct, WrappedYou: wYou, WrappedSvc: wSvc, CreatedAt: now, UpdatedAt: now}
-	// 已存在则保留原 created_at
-	if old, err := s.DB.GetSecretByGroup(group, name); err == nil {
-		sec.CreatedAt = old.CreatedAt
-	}
+	sec := &store.Secret{Name: name, Group: group, Kind: kind, Note: note, Cipher: ct, WrappedYou: wYou, WrappedSvc: wSvc, Version: newVersion, CreatedAt: createdAt, UpdatedAt: now}
 	if err := s.DB.UpsertSecret(sec); err != nil {
 		return err
 	}
+	// Upsert 后回读拿到 id（新建时 AUTOINCREMENT 才生成），再归档本版 + 上一版历史。
+	saved, err := s.DB.GetSecretByGroup(group, name)
+	if err == nil && saved != nil {
+		secretID = saved.ID
+		_ = s.DB.ArchiveVersion(&store.SecretVersion{
+			SecretID: saved.ID, Version: newVersion,
+			Cipher: ct, WrappedYou: wYou, WrappedSvc: wSvc,
+			Action: "set", CreatedAt: now,
+		})
+		if old != nil {
+			// 旧版若还没归档过（老数据首次升级），补归档一次，保证 history 连续。
+			_ = s.DB.ArchiveVersion(&store.SecretVersion{
+				SecretID: old.ID, Version: old.Version,
+				Cipher: old.Cipher, WrappedYou: old.WrappedYou, WrappedSvc: old.WrappedSvc,
+				Action: "set", CreatedAt: old.UpdatedAt,
+			})
+		}
+	}
+	_ = secretID
 	return s.DB.Audit(actor, "set", sec.FullName(), now)
 }
 
@@ -169,15 +201,7 @@ func (s *Service) GetWithYou(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dek, err := crypto.UnwrapDEK(s.kekYou, sec.WrappedYou)
-	if err != nil {
-		return "", fmt.Errorf("解开 DEK 失败: %w", err)
-	}
-	pt, err := crypto.DecryptValue(dek, sec.Cipher)
-	if err != nil {
-		return "", fmt.Errorf("解密失败: %w", err)
-	}
-	return string(pt), nil
+	return s.decryptWith(sec, sec.Cipher, sec.WrappedYou, true)
 }
 
 // GetWithSvc 用 root key 路径解密（AI/服务端路径，不需要主密码）。
@@ -186,15 +210,37 @@ func (s *Service) GetWithSvc(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dek, err := crypto.UnwrapDEK(s.RootKey, sec.WrappedSvc)
-	if err != nil {
-		return "", fmt.Errorf("解开 DEK(服务) 失败: %w", err)
+	return s.decryptWith(sec, sec.Cipher, sec.WrappedSvc, false)
+}
+
+// decryptWith 解密三件套中的一组。AAD 用条目全名+该三件套所属版本号构造；
+// 历史版本归档的三件套用其自身版本号，老裸格式（无 v1 前缀）自动走无 AAD 兼容路径。
+func (s *Service) decryptWith(sec *store.Secret, cipher, wrapped []byte, useYou bool) (string, error) {
+	aad := crypto.BuildAAD(sec.FullName(), effectiveVersion(sec))
+	kek := s.RootKey
+	if useYou {
+		if !s.Unlocked() {
+			return "", errors.New("未解锁")
+		}
+		kek = s.kekYou
 	}
-	pt, err := crypto.DecryptValue(dek, sec.Cipher)
+	dek, err := crypto.UnwrapDEK(kek, wrapped, aad)
+	if err != nil {
+		return "", fmt.Errorf("解开 DEK 失败: %w", err)
+	}
+	pt, err := crypto.DecryptValue(dek, cipher, aad)
 	if err != nil {
 		return "", fmt.Errorf("解密失败: %w", err)
 	}
 	return string(pt), nil
+}
+
+// effectiveVersion：老库行 version 可能为 0（加列前数据），统一当 1 处理。
+func effectiveVersion(sec *store.Secret) int {
+	if sec == nil || sec.Version <= 0 {
+		return 1
+	}
+	return sec.Version
 }
 
 // AuthToken 校验只读 token：哈希比对 + 未撤销 + 未过期。
@@ -242,4 +288,66 @@ func (s *Service) RevokeToken(id int64) error {
 		return err
 	}
 	return s.DB.Audit("you", "token.revoke", fmt.Sprint(id), crypto.NowUnix())
+}
+
+// ---------- 版本历史与回滚（单人版）----------
+
+// History 列出某密钥的版本元信息（倒序）。
+func (s *Service) History(fullName string) ([]store.SecretVersion, error) {
+	sec, err := s.DB.GetSecret(fullName)
+	if err != nil {
+		return nil, err
+	}
+	return s.DB.ListVersions(sec.ID)
+}
+
+// GetVersionValue 解密指定历史版本的值（useYou=true 走主密码，false 走服务路径）。
+func (s *Service) GetVersionValue(fullName string, version int, useYou bool) (string, error) {
+	sec, err := s.DB.GetSecret(fullName)
+	if err != nil {
+		return "", err
+	}
+	// 当前版直接走主表；历史版走归档表。
+	if version == effectiveVersion(sec) {
+		cipher, wrapped := sec.Cipher, sec.WrappedSvc
+		if useYou {
+			wrapped = sec.WrappedYou
+		}
+		return s.decryptWith(sec, cipher, wrapped, useYou)
+	}
+	hv, err := s.DB.GetVersion(sec.ID, version)
+	if err != nil {
+		return "", fmt.Errorf("版本 v%d 不存在", version)
+	}
+	clone := *sec
+	clone.Version = version
+	wrapped := hv.WrappedSvc
+	if useYou {
+		wrapped = hv.WrappedYou
+	}
+	return s.decryptWith(&clone, hv.Cipher, wrapped, useYou)
+}
+
+// Rollback 把指定历史版本的值恢复为当前值（生成新版本，action=rollback，审计可追）。
+// 恢复走重新加密路径（新 DEK、新版本 AAD），不直接搬密文——保证版本连续且防替换。
+func (s *Service) Rollback(actor, fullName string, toVersion int) (int, error) {
+	val, err := s.GetVersionValue(fullName, toVersion, true)
+	if err != nil {
+		return 0, err
+	}
+	sec, err := s.DB.GetSecret(fullName)
+	if err != nil {
+		return 0, err
+	}
+	if err := s.SetSecretGrouped(actor, sec.Group, sec.Name, sec.Kind, sec.Note, val); err != nil {
+		return 0, err
+	}
+	// SetSecretGrouped 已把本次写入记为普通 set；再补一条 rollback 审计指向源版本。
+	target := fmt.Sprintf("%s@v%d", sec.FullName(), toVersion)
+	_ = s.DB.Audit(actor, "rollback", target, crypto.NowUnix())
+	updated, err := s.DB.GetSecret(fullName)
+	if err != nil {
+		return 0, err
+	}
+	return effectiveVersion(updated), nil
 }
