@@ -113,9 +113,9 @@ func runTUI() {
 				fmt.Printf("│ [%s]\n", label)
 			}
 			_ = i
-			fmt.Printf("│   %-22s %-10s %s\n", s.Name, s.Kind, crypto.FormatTime(s.UpdatedAt))
+			fmt.Printf("│   %-22s %-10s v%-4d %s\n", s.Name, s.Kind, s.Version, crypto.FormatTime(s.UpdatedAt))
 		}
-		fmt.Println("│  操作: [n]新增 [v]查看 [e]编辑 [c]复制 [d]删除 [s]搜索 [q]退出")
+		fmt.Println("│  操作: [n]新增 [v]查看 [e]编辑 [c]复制 [h]历史 [r]回滚 [d]删除 [s]搜索 [q]退出")
 		fmt.Println("└──────────────────────────────────────────────┘")
 		fmt.Fprint(os.Stderr, "选择> ")
 		line, _ := r.ReadString('\n')
@@ -167,6 +167,34 @@ func runTUI() {
 					fmt.Printf("✅ 已更新 %s\n", name)
 				}
 			}
+		case "h":
+			name := readLinePrompt("名称: ")
+			vers, err := svc.History(name)
+			if err != nil {
+				fmt.Println("错误:", err)
+				continue
+			}
+			if len(vers) == 0 {
+				fmt.Println("（暂无历史版本）")
+				continue
+			}
+			for _, v := range vers {
+				fmt.Printf("  v%-4d %-10s %s\n", v.Version, v.Action, crypto.FormatTime(v.CreatedAt))
+			}
+		case "r":
+			name := readLinePrompt("名称: ")
+			toStr := readLinePrompt("回滚到版本 N: ")
+			var to int
+			if _, err := fmt.Sscanf(toStr, "%d", &to); err != nil || to <= 0 {
+				fmt.Println("版本号不对")
+				continue
+			}
+			newVer, err := svc.Rollback("you(tui)", name, to)
+			if err != nil {
+				fmt.Println("错误:", err)
+				continue
+			}
+			fmt.Printf("✅ 已回滚 %s 到 v%d，当前版本 v%d\n", name, to, newVer)
 		case "c":
 			name := readLinePrompt("名称: ")
 			v, err := svc.GetWithYou(name)

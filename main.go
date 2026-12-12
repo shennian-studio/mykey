@@ -54,6 +54,10 @@ func main() {
 		cmdSet(args[1:])
 	case "del", "delete":
 		cmdDel(args[1:])
+	case "history":
+		cmdHistory(args[1:])
+	case "rollback":
+		cmdRollback(args[1:])
 	case "token":
 		cmdToken(args[1:])
 	case "audit":
@@ -78,6 +82,8 @@ func usage() {
   mykey set NAME VALUE        新增/更新（需主密码）
   mykey list                  列出全部（名称）
   mykey del NAME              删除（需主密码）
+  mykey history NAME          看版本历史（需主密码）
+  mykey rollback NAME --to N  回滚到指定版本（需主密码，生成新版本）
 
 给 AI（不需要主密码，用只读 token）:
   mykey get NAME --token vlt_xxx
@@ -307,8 +313,8 @@ func cmdList(args []string) {
 			if i > 0 {
 				fmt.Print(",")
 			}
-			fmt.Printf("{\"name\":%q,\"group\":%q,\"full_name\":%q,\"kind\":%q,\"note\":%q,\"created_at\":%d,\"updated_at\":%d}",
-				s.Name, s.Group, s.FullName(), s.Kind, s.Note, s.CreatedAt, s.UpdatedAt)
+			fmt.Printf("{\"name\":%q,\"group\":%q,\"full_name\":%q,\"kind\":%q,\"note\":%q,\"version\":%d,\"created_at\":%d,\"updated_at\":%d}",
+				s.Name, s.Group, s.FullName(), s.Kind, s.Note, s.Version, s.CreatedAt, s.UpdatedAt)
 		}
 		fmt.Println("]")
 		return
@@ -325,7 +331,7 @@ func cmdList(args []string) {
 			}
 			fmt.Printf("[%s]\n", label)
 		}
-		fmt.Printf("  %-24s %-10s %s\n", s.Name, s.Kind, crypto.FormatTime(s.UpdatedAt))
+		fmt.Printf("  %-24s %-10s v%-4d %s\n", s.Name, s.Kind, s.Version, crypto.FormatTime(s.UpdatedAt))
 	}
 }
 
@@ -353,6 +359,71 @@ func cmdDel(args []string) {
 	}
 	_ = svc.DB.Audit("you", "delete", pos[0], crypto.NowUnix())
 	fmt.Printf("✅ 已删除 %s\n", pos[0])
+}
+
+func cmdHistory(args []string) {
+	pos := positional(args)
+	if len(pos) < 1 {
+		fmt.Fprintln(os.Stderr, "用法: mykey history NAME [--json]")
+		os.Exit(2)
+	}
+	svc, err := openService()
+	if err != nil {
+		fatal(err)
+	}
+	defer svc.Close()
+	if err := unlockWithPassword(svc); err != nil {
+		fatal(err)
+	}
+	vers, err := svc.History(pos[0])
+	if err != nil {
+		fatal(err)
+	}
+	if hasFlag(args, "--json") {
+		fmt.Print("[")
+		for i, v := range vers {
+			if i > 0 {
+				fmt.Print(",")
+			}
+			fmt.Printf("{\"version\":%d,\"action\":%q,\"created_at\":%d}", v.Version, v.Action, v.CreatedAt)
+		}
+		fmt.Println("]")
+		return
+	}
+	if len(vers) == 0 {
+		fmt.Println("（暂无历史版本）")
+		return
+	}
+	for _, v := range vers {
+		fmt.Printf("v%-4d %-10s %s\n", v.Version, v.Action, crypto.FormatTime(v.CreatedAt))
+	}
+}
+
+func cmdRollback(args []string) {
+	pos := positional(args)
+	if len(pos) < 1 {
+		fmt.Fprintln(os.Stderr, "用法: mykey rollback NAME --to N")
+		os.Exit(2)
+	}
+	toStr := flagVal(args, "--to")
+	var to int
+	if _, err := fmt.Sscanf(toStr, "%d", &to); err != nil || to <= 0 {
+		fmt.Fprintln(os.Stderr, "用法: mykey rollback NAME --to N（N 为历史版本号）")
+		os.Exit(2)
+	}
+	svc, err := openService()
+	if err != nil {
+		fatal(err)
+	}
+	defer svc.Close()
+	if err := unlockWithPassword(svc); err != nil {
+		fatal(err)
+	}
+	newVer, err := svc.Rollback("you", pos[0], to)
+	if err != nil {
+		fatal(err)
+	}
+	fmt.Printf("✅ 已回滚 %s 到 v%d 的值，当前版本为 v%d\n", pos[0], to, newVer)
 }
 
 func cmdToken(args []string) {
@@ -510,7 +581,11 @@ func cmdWeb(args []string) {
 			}
 			out := make([]map[string]any, 0)
 			for _, s := range secs {
-				out = append(out, map[string]any{"name": s.Name, "group": s.Group, "full_name": s.FullName(), "kind": s.Kind, "note": s.Note, "created_at": s.CreatedAt, "updated_at": s.UpdatedAt})
+				ver := s.Version
+				if ver <= 0 {
+					ver = 1
+				}
+				out = append(out, map[string]any{"name": s.Name, "group": s.Group, "full_name": s.FullName(), "kind": s.Kind, "note": s.Note, "version": ver, "created_at": s.CreatedAt, "updated_at": s.UpdatedAt})
 			}
 			writeJSON(w, out)
 		case "POST":
@@ -542,6 +617,20 @@ func cmdWeb(args []string) {
 		name := strings.TrimPrefix(r.URL.Path, "/api/secrets/")
 		switch r.Method {
 		case "GET":
+			// ?history=1 看版本列表（元信息）；默认返回当前值。
+			if r.URL.Query().Get("history") == "1" {
+				vers, err := svc.History(name)
+				if err != nil {
+					writeErr(w, 404, err.Error())
+					return
+				}
+				out := make([]map[string]any, 0)
+				for _, v := range vers {
+					out = append(out, map[string]any{"version": v.Version, "action": v.Action, "created_at": v.CreatedAt})
+				}
+				writeJSON(w, out)
+				return
+			}
 			v, err := svc.GetWithYou(name)
 			if err != nil {
 				writeErr(w, 404, err.Error())
@@ -549,6 +638,21 @@ func cmdWeb(args []string) {
 			}
 			_ = svc.DB.Audit("you(web)", "get", name, crypto.NowUnix())
 			writeJSON(w, map[string]any{"name": name, "value": v})
+		case "POST":
+			// 回滚: {"rollback_to": N}
+			var req struct {
+				RollbackTo int `json:"rollback_to"`
+			}
+			if err := decodeJSON(r, &req); err != nil || req.RollbackTo <= 0 {
+				writeErr(w, 400, "rollback_to 不能为空")
+				return
+			}
+			newVer, err := svc.Rollback("you(web)", name, req.RollbackTo)
+			if err != nil {
+				writeErr(w, 400, err.Error())
+				return
+			}
+			writeJSON(w, map[string]any{"ok": true, "version": newVer})
 		case "DELETE":
 			ok, err := svc.DB.DeleteSecret(name)
 			if err != nil || !ok {
