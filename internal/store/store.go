@@ -50,9 +50,21 @@ func (d *DB) Init() error {
 			ciphertext BLOB NOT NULL,
 			wrapped_you   BLOB NOT NULL,
 			wrapped_svc   BLOB NOT NULL,
+			version    INTEGER NOT NULL DEFAULT 1,
 			created_at INTEGER NOT NULL,
 			updated_at INTEGER NOT NULL,
 			UNIQUE(group_name, name)
+		)`,
+		`CREATE TABLE IF NOT EXISTS secret_versions (
+			id         INTEGER PRIMARY KEY AUTOINCREMENT,
+			secret_id  INTEGER NOT NULL,
+			version    INTEGER NOT NULL,
+			ciphertext BLOB NOT NULL,
+			wrapped_you   BLOB NOT NULL,
+			wrapped_svc   BLOB NOT NULL,
+			action     TEXT NOT NULL DEFAULT 'set',
+			created_at INTEGER NOT NULL,
+			UNIQUE(secret_id, version)
 		)`,
 		`CREATE TABLE IF NOT EXISTS tokens (
 			id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -77,8 +89,9 @@ func (d *DB) Init() error {
 			return err
 		}
 	}
-	// 旧库迁移：若 secrets 缺 group_name 列则补上（新库已含，忽略报错）。
+	// 旧库迁移：若 secrets 缺 group_name / version 列则补上（新库已含，忽略报错）。
 	_, _ = d.sql.Exec(`ALTER TABLE secrets ADD COLUMN group_name TEXT NOT NULL DEFAULT ''`)
+	_, _ = d.sql.Exec(`ALTER TABLE secrets ADD COLUMN version INTEGER NOT NULL DEFAULT 1`)
 	return nil
 }
 
@@ -114,6 +127,7 @@ type Secret struct {
 	Cipher     []byte
 	WrappedYou []byte
 	WrappedSvc []byte
+	Version    int // 当前版本号（每次修改 +1，从 1 起）
 	CreatedAt  int64
 	UpdatedAt  int64
 }
@@ -128,21 +142,21 @@ func (s *Secret) FullName() string {
 
 func (d *DB) UpsertSecret(s *Secret) error {
 	_, err := d.sql.Exec(
-		`INSERT INTO secrets(name,group_name,kind,note,ciphertext,wrapped_you,wrapped_svc,created_at,updated_at)
-		 VALUES(?,?,?,?,?,?,?,?,?)
+		`INSERT INTO secrets(name,group_name,kind,note,ciphertext,wrapped_you,wrapped_svc,version,created_at,updated_at)
+		 VALUES(?,?,?,?,?,?,?,?,?,?)
 		 ON CONFLICT(group_name,name) DO UPDATE SET kind=excluded.kind,note=excluded.note,
 		   ciphertext=excluded.ciphertext,wrapped_you=excluded.wrapped_you,
-		   wrapped_svc=excluded.wrapped_svc,updated_at=excluded.updated_at`,
-		s.Name, s.Group, s.Kind, s.Note, s.Cipher, s.WrappedYou, s.WrappedSvc, s.CreatedAt, s.UpdatedAt)
+		   wrapped_svc=excluded.wrapped_svc,version=excluded.version,updated_at=excluded.updated_at`,
+		s.Name, s.Group, s.Kind, s.Note, s.Cipher, s.WrappedYou, s.WrappedSvc, s.Version, s.CreatedAt, s.UpdatedAt)
 	return err
 }
 
 func (d *DB) GetSecretByGroup(group, name string) (*Secret, error) {
 	var s Secret
 	err := d.sql.QueryRow(
-		`SELECT id,name,group_name,kind,note,ciphertext,wrapped_you,wrapped_svc,created_at,updated_at
+		`SELECT id,name,group_name,kind,note,ciphertext,wrapped_you,wrapped_svc,version,created_at,updated_at
 		 FROM secrets WHERE group_name=? AND name=?`, group, name).
-		Scan(&s.ID, &s.Name, &s.Group, &s.Kind, &s.Note, &s.Cipher, &s.WrappedYou, &s.WrappedSvc, &s.CreatedAt, &s.UpdatedAt)
+		Scan(&s.ID, &s.Name, &s.Group, &s.Kind, &s.Note, &s.Cipher, &s.WrappedYou, &s.WrappedSvc, &s.Version, &s.CreatedAt, &s.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -166,7 +180,7 @@ func SplitFullName(full string) (group, name string) {
 }
 
 func (d *DB) ListSecrets() ([]Secret, error) {
-	rows, err := d.sql.Query(`SELECT id,name,group_name,kind,note,created_at,updated_at FROM secrets ORDER BY group_name, name`)
+	rows, err := d.sql.Query(`SELECT id,name,group_name,kind,note,version,created_at,updated_at FROM secrets ORDER BY group_name, name`)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +188,7 @@ func (d *DB) ListSecrets() ([]Secret, error) {
 	var out []Secret
 	for rows.Next() {
 		var s Secret
-		if err := rows.Scan(&s.ID, &s.Name, &s.Group, &s.Kind, &s.Note, &s.CreatedAt, &s.UpdatedAt); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.Group, &s.Kind, &s.Note, &s.Version, &s.CreatedAt, &s.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -184,12 +198,76 @@ func (d *DB) ListSecrets() ([]Secret, error) {
 
 func (d *DB) DeleteSecret(full string) (bool, error) {
 	g, n := SplitFullName(full)
-	res, err := d.sql.Exec(`DELETE FROM secrets WHERE group_name=? AND name=?`, g, n)
+	sec, err := d.GetSecretByGroup(g, n)
+	if err != nil {
+		return false, nil
+	}
+	// 先删版本归档，再删主行（单人版无外键级联，手删保证干净）。
+	if _, err := d.sql.Exec(`DELETE FROM secret_versions WHERE secret_id=?`, sec.ID); err != nil {
+		return false, err
+	}
+	res, err := d.sql.Exec(`DELETE FROM secrets WHERE id=?`, sec.ID)
 	if err != nil {
 		return false, err
 	}
 	nrows, _ := res.RowsAffected()
 	return nrows > 0, nil
+}
+
+// ---------- secret versions（历史版本归档，单人版固定）----------
+
+type SecretVersion struct {
+	SecretID   int64
+	Version    int
+	Cipher     []byte
+	WrappedYou []byte
+	WrappedSvc []byte
+	Action     string // set / rollback
+	CreatedAt  int64
+}
+
+// ArchiveVersion 归档一版密文三件套（幂等 upsert）。
+func (d *DB) ArchiveVersion(v *SecretVersion) error {
+	_, err := d.sql.Exec(
+		`INSERT INTO secret_versions(secret_id,version,ciphertext,wrapped_you,wrapped_svc,action,created_at)
+		 VALUES(?,?,?,?,?,?,?)
+		 ON CONFLICT(secret_id,version) DO UPDATE SET ciphertext=excluded.ciphertext,
+		   wrapped_you=excluded.wrapped_you,wrapped_svc=excluded.wrapped_svc,
+		   action=excluded.action,created_at=excluded.created_at`,
+		v.SecretID, v.Version, v.Cipher, v.WrappedYou, v.WrappedSvc, v.Action, v.CreatedAt)
+	return err
+}
+
+// GetVersion 取指定版本密文三件套。
+func (d *DB) GetVersion(secretID int64, version int) (*SecretVersion, error) {
+	var v SecretVersion
+	err := d.sql.QueryRow(
+		`SELECT secret_id,version,ciphertext,wrapped_you,wrapped_svc,action,created_at
+		 FROM secret_versions WHERE secret_id=? AND version=?`, secretID, version).
+		Scan(&v.SecretID, &v.Version, &v.Cipher, &v.WrappedYou, &v.WrappedSvc, &v.Action, &v.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return &v, err
+}
+
+// ListVersions 列版本元信息（version 倒序，不含密文）。
+func (d *DB) ListVersions(secretID int64) ([]SecretVersion, error) {
+	rows, err := d.sql.Query(
+		`SELECT secret_id,version,action,created_at FROM secret_versions WHERE secret_id=? ORDER BY version DESC`, secretID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SecretVersion
+	for rows.Next() {
+		var v SecretVersion
+		if err := rows.Scan(&v.SecretID, &v.Version, &v.Action, &v.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
 }
 
 // ---------- tokens ----------
