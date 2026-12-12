@@ -1,0 +1,309 @@
+package store
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	_ "modernc.org/sqlite"
+)
+
+// DB 是 mykey 的 SQLite 存储（只存密文，不存明文）。
+type DB struct {
+	sql *sql.DB
+}
+
+func Open(path string) (*DB, error) {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1) // SQLite 写串行，避免 busy
+	if err := db.Ping(); err != nil {
+		return nil, err
+	}
+	return &DB{sql: db}, nil
+}
+
+func (d *DB) Close() error { return d.sql.Close() }
+
+// Init 建表（幂等）。
+func (d *DB) Init() error {
+	stmts := []string{
+		`CREATE TABLE IF NOT EXISTS meta (
+			key   TEXT PRIMARY KEY,
+			value BLOB NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS secrets (
+			id         INTEGER PRIMARY KEY AUTOINCREMENT,
+			name       TEXT NOT NULL,
+			group_name TEXT NOT NULL DEFAULT '',
+			kind       TEXT NOT NULL DEFAULT 'secret',
+			note       TEXT NOT NULL DEFAULT '',
+			ciphertext BLOB NOT NULL,
+			wrapped_you   BLOB NOT NULL,
+			wrapped_svc   BLOB NOT NULL,
+			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL,
+			UNIQUE(group_name, name)
+		)`,
+		`CREATE TABLE IF NOT EXISTS tokens (
+			id         INTEGER PRIMARY KEY AUTOINCREMENT,
+			name       TEXT NOT NULL,
+			token_hash BLOB NOT NULL UNIQUE,
+			readonly   INTEGER NOT NULL DEFAULT 1,
+			expires_at INTEGER NOT NULL DEFAULT 0,
+			revoked    INTEGER NOT NULL DEFAULT 0,
+			created_at INTEGER NOT NULL,
+			last_used_at INTEGER NOT NULL DEFAULT 0
+		)`,
+		`CREATE TABLE IF NOT EXISTS audit (
+			id         INTEGER PRIMARY KEY AUTOINCREMENT,
+			actor      TEXT NOT NULL,
+			action     TEXT NOT NULL,
+			target     TEXT NOT NULL DEFAULT '',
+			created_at INTEGER NOT NULL
+		)`,
+	}
+	for _, s := range stmts {
+		if _, err := d.sql.Exec(s); err != nil {
+			return err
+		}
+	}
+	// 旧库迁移：若 secrets 缺 group_name 列则补上（新库已含，忽略报错）。
+	_, _ = d.sql.Exec(`ALTER TABLE secrets ADD COLUMN group_name TEXT NOT NULL DEFAULT ''`)
+	return nil
+}
+
+// ---------- meta ----------
+
+func (d *DB) GetMeta(key string) ([]byte, bool, error) {
+	var v []byte
+	err := d.sql.QueryRow(`SELECT value FROM meta WHERE key=?`, key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false, nil
+	}
+	return v, err == nil, err
+}
+
+func (d *DB) SetMeta(key string, value []byte) error {
+	_, err := d.sql.Exec(`INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
+	return err
+}
+
+func (d *DB) Initialized() (bool, error) {
+	_, ok, err := d.GetMeta("salt")
+	return ok, err
+}
+
+// ---------- secrets ----------
+
+type Secret struct {
+	ID         int64
+	Name       string
+	Group      string // 分组（项目/环境，如 cloudflare/prod），空=未分组
+	Kind       string
+	Note       string
+	Cipher     []byte
+	WrappedYou []byte
+	WrappedSvc []byte
+	CreatedAt  int64
+	UpdatedAt  int64
+}
+
+// FullName 组内全名：group 为空时就是 name，否则 group/name。
+func (s *Secret) FullName() string {
+	if s.Group == "" {
+		return s.Name
+	}
+	return s.Group + "/" + s.Name
+}
+
+func (d *DB) UpsertSecret(s *Secret) error {
+	_, err := d.sql.Exec(
+		`INSERT INTO secrets(name,group_name,kind,note,ciphertext,wrapped_you,wrapped_svc,created_at,updated_at)
+		 VALUES(?,?,?,?,?,?,?,?,?)
+		 ON CONFLICT(group_name,name) DO UPDATE SET kind=excluded.kind,note=excluded.note,
+		   ciphertext=excluded.ciphertext,wrapped_you=excluded.wrapped_you,
+		   wrapped_svc=excluded.wrapped_svc,updated_at=excluded.updated_at`,
+		s.Name, s.Group, s.Kind, s.Note, s.Cipher, s.WrappedYou, s.WrappedSvc, s.CreatedAt, s.UpdatedAt)
+	return err
+}
+
+func (d *DB) GetSecretByGroup(group, name string) (*Secret, error) {
+	var s Secret
+	err := d.sql.QueryRow(
+		`SELECT id,name,group_name,kind,note,ciphertext,wrapped_you,wrapped_svc,created_at,updated_at
+		 FROM secrets WHERE group_name=? AND name=?`, group, name).
+		Scan(&s.ID, &s.Name, &s.Group, &s.Kind, &s.Note, &s.Cipher, &s.WrappedYou, &s.WrappedSvc, &s.CreatedAt, &s.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return &s, err
+}
+
+// GetSecret 按全名取：含 "/" 时拆组，否则全名匹配（兼容旧调用：只给 name 时找未分组的精确行，不做模糊）。
+func (d *DB) GetSecret(full string) (*Secret, error) {
+	g, n := SplitFullName(full)
+	return d.GetSecretByGroup(g, n)
+}
+
+// SplitFullName 把 "group/name" 拆成 (group, name)；无斜杠则组为空。
+func SplitFullName(full string) (group, name string) {
+	for i := 0; i < len(full); i++ {
+		if full[i] == '/' {
+			return full[:i], full[i+1:]
+		}
+	}
+	return "", full
+}
+
+func (d *DB) ListSecrets() ([]Secret, error) {
+	rows, err := d.sql.Query(`SELECT id,name,group_name,kind,note,created_at,updated_at FROM secrets ORDER BY group_name, name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Secret
+	for rows.Next() {
+		var s Secret
+		if err := rows.Scan(&s.ID, &s.Name, &s.Group, &s.Kind, &s.Note, &s.CreatedAt, &s.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func (d *DB) DeleteSecret(full string) (bool, error) {
+	g, n := SplitFullName(full)
+	res, err := d.sql.Exec(`DELETE FROM secrets WHERE group_name=? AND name=?`, g, n)
+	if err != nil {
+		return false, err
+	}
+	nrows, _ := res.RowsAffected()
+	return nrows > 0, nil
+}
+
+// ---------- tokens ----------
+
+type Token struct {
+	ID        int64
+	Name      string
+	Hash      []byte
+	Readonly  bool
+	ExpiresAt int64
+	Revoked   bool
+	CreatedAt int64
+	LastUsed  int64
+}
+
+func (d *DB) CreateToken(t *Token) (int64, error) {
+	res, err := d.sql.Exec(
+		`INSERT INTO tokens(name,token_hash,readonly,expires_at,created_at) VALUES(?,?,?,?,?)`,
+		t.Name, t.Hash, boolToInt(t.Readonly), t.ExpiresAt, t.CreatedAt)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func (d *DB) FindTokenByHash(hash []byte) (*Token, error) {
+	var t Token
+	var ro, rev int
+	err := d.sql.QueryRow(
+		`SELECT id,name,token_hash,readonly,expires_at,revoked,created_at,last_used_at
+		 FROM tokens WHERE token_hash=?`, hash).
+		Scan(&t.ID, &t.Name, &t.Hash, &ro, &t.ExpiresAt, &rev, &t.CreatedAt, &t.LastUsed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	t.Readonly = ro != 0
+	t.Revoked = rev != 0
+	return &t, nil
+}
+
+func (d *DB) ListTokens() ([]Token, error) {
+	rows, err := d.sql.Query(
+		`SELECT id,name,readonly,expires_at,revoked,created_at,last_used_at FROM tokens ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Token
+	for rows.Next() {
+		var t Token
+		var ro, rev int
+		if err := rows.Scan(&t.ID, &t.Name, &ro, &t.ExpiresAt, &rev, &t.CreatedAt, &t.LastUsed); err != nil {
+			return nil, err
+		}
+		t.Readonly = ro != 0
+		t.Revoked = rev != 0
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (d *DB) RevokeToken(id int64) error {
+	_, err := d.sql.Exec(`UPDATE tokens SET revoked=1 WHERE id=?`, id)
+	return err
+}
+
+func (d *DB) TouchToken(id int64, ts int64) error {
+	_, err := d.sql.Exec(`UPDATE tokens SET last_used_at=? WHERE id=?`, ts, id)
+	return err
+}
+
+// ---------- audit ----------
+
+func (d *DB) Audit(actor, action, target string, ts int64) error {
+	_, err := d.sql.Exec(`INSERT INTO audit(actor,action,target,created_at) VALUES(?,?,?,?)`, actor, action, target, ts)
+	return err
+}
+
+type AuditEntry struct {
+	ID        int64
+	Actor     string
+	Action    string
+	Target    string
+	CreatedAt int64
+}
+
+func (d *DB) ListAudit(limit int) ([]AuditEntry, error) {
+	rows, err := d.sql.Query(
+		`SELECT id,actor,action,target,created_at FROM audit ORDER BY id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AuditEntry
+	for rows.Next() {
+		var a AuditEntry
+		if err := rows.Scan(&a.ID, &a.Actor, &a.Action, &a.Target, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+var ErrNotFound = errors.New("not found")
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func fmtErr(format string, args ...any) error { return fmt.Errorf(format, args...) }
