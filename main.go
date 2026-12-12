@@ -1,0 +1,588 @@
+package main
+
+import (
+	_ "embed"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"mykey/internal/crypto"
+	"mykey/internal/mykey"
+)
+
+//go:embed web/index.html
+var webIndexHTML []byte
+
+func defaultPaths() (dbPath, rootPath string) {
+	home, _ := os.UserHomeDir()
+	base := filepath.Join(home, ".mykey")
+	db := os.Getenv("VAULT_DB")
+	if db == "" {
+		db = filepath.Join(base, "mykey.db")
+	}
+	rk := os.Getenv("VAULT_ROOT_KEY")
+	if rk == "" {
+		rk = filepath.Join(base, "root.key")
+	}
+	return db, rk
+}
+
+func main() {
+	args := os.Args[1:]
+	if len(args) == 0 {
+		if isTTY() {
+			runTUI()
+			return
+		}
+		fmt.Fprintln(os.Stderr, "用法: mykey [init|tui|web|get|set|list|del|token|audit] ...")
+		os.Exit(2)
+	}
+	switch args[0] {
+	case "init":
+		cmdInit(args[1:])
+	case "tui":
+		runTUI()
+	case "web":
+		cmdWeb(args[1:])
+	case "get":
+		cmdGet(args[1:])
+	case "list":
+		cmdList(args[1:])
+	case "set":
+		cmdSet(args[1:])
+	case "del", "delete":
+		cmdDel(args[1:])
+	case "token":
+		cmdToken(args[1:])
+	case "audit":
+		cmdAudit(args[1:])
+	case "help", "-h", "--help":
+		usage()
+	default:
+		fmt.Fprintf(os.Stderr, "未知命令: %s\n", args[0])
+		usage()
+		os.Exit(2)
+	}
+}
+
+func usage() {
+	fmt.Println(`mykey — 本地密钥管理器（信封加密 + 只读 token）
+
+你自己（要主密码）:
+  mykey init                  首次设置主密码
+  mykey tui                   交互界面（列表/搜索/查看/复制/编辑）
+  mykey web                   打开 Web 界面 http://localhost:52015
+  mykey get NAME              取一个值（需主密码或 VAULT_TOKEN）
+  mykey set NAME VALUE        新增/更新（需主密码）
+  mykey list                  列出全部（名称）
+  mykey del NAME              删除（需主密码）
+
+给 AI（不需要主密码，用只读 token）:
+  mykey get NAME --token vlt_xxx
+  mykey list --json --token vlt_xxx
+
+令牌（需要主密码）:
+  mykey token create --name ai --ttl 7d
+  mykey token list
+  mykey token revoke ID
+
+其他:
+  mykey audit                 看审计日志
+  环境变量 VAULT_DB / VAULT_ROOT_KEY 可改路径（默认 ~/.mykey/）`)
+}
+
+// ---------- 工具 ----------
+
+func openService() (*mykey.Service, error) {
+	dbPath, rootPath := defaultPaths()
+	return mykey.New(dbPath, rootPath)
+}
+
+func isTTY() bool {
+	fi, _ := os.Stdin.Stat()
+	return fi != nil && (fi.Mode()&os.ModeCharDevice) != 0
+}
+
+func flagVal(args []string, name string) string {
+	for i, a := range args {
+		if a == name && i+1 < len(args) {
+			return args[i+1]
+		}
+		if strings.HasPrefix(a, name+"=") {
+			return strings.TrimPrefix(a, name+"=")
+		}
+	}
+	return ""
+}
+
+func hasFlag(args []string, name string) bool {
+	for _, a := range args {
+		if a == name {
+			return true
+		}
+	}
+	return false
+}
+
+func positional(args []string) []string {
+	var out []string
+	skipNext := false
+	for _, a := range args {
+		if skipNext {
+			skipNext = false
+			continue
+		}
+		if strings.HasPrefix(a, "--") {
+			if !strings.Contains(a, "=") {
+				skipNext = true // 粗略：--flag value 形式跳过值（get/set/list 够用）
+			}
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+// 解析 --ttl 7d / 24h / 3600
+func parseTTL(s string) (int64, error) {
+	if s == "" || s == "0" {
+		return 0, nil
+	}
+	if strings.HasSuffix(s, "d") {
+		var n int64
+		_, err := fmt.Sscanf(s[:len(s)-1], "%d", &n)
+		return n * 86400, err
+	}
+	if strings.HasSuffix(s, "h") {
+		var n int64
+		_, err := fmt.Sscanf(s[:len(s)-1], "%d", &n)
+		return n * 3600, err
+	}
+	var n int64
+	_, err := fmt.Sscanf(s, "%d", &n)
+	return n, err
+}
+
+// ---------- 命令 ----------
+
+func cmdInit(args []string) {
+	pw := flagVal(args, "--password")
+	if pw == "" {
+		pw = readPasswordPrompt("设置主密码: ")
+		if pw == "" {
+			fmt.Fprintln(os.Stderr, "密码不能为空")
+			os.Exit(1)
+		}
+		confirm := readPasswordPrompt("再输一次确认: ")
+		if confirm != pw {
+			fmt.Fprintln(os.Stderr, "两次密码不一致")
+			os.Exit(1)
+		}
+	}
+	svc, err := openService()
+	if err != nil {
+		fatal(err)
+	}
+	defer svc.Close()
+	if err := svc.Init(pw); err != nil {
+		fatal(err)
+	}
+	fmt.Println("✅ mykey 已初始化（主密码已设置）。")
+	fmt.Println("   运行 `mykey tui` 开始管理，或 `mykey web` 打开界面。")
+}
+
+func resolveActorAndAuth(svc *mykey.Service, args []string) (string, bool, error) {
+	// 返回 (actor, isTokenAuth, err)。AI 路径：--token 或 VAULT_TOKEN 环境变量。
+	tok := flagVal(args, "--token")
+	if tok == "" {
+		tok = os.Getenv("VAULT_TOKEN")
+	}
+	if tok != "" {
+		t, err := svc.AuthToken(tok)
+		if err != nil {
+			return "", false, err
+		}
+		return "token:" + t.Name, true, nil
+	}
+	return "", false, nil
+}
+
+func unlockWithPassword(svc *mykey.Service) error {
+	pw := readPasswordPrompt("主密码: ")
+	if pw == "" {
+		return fmt.Errorf("密码不能为空")
+	}
+	return svc.Unlock(pw)
+}
+
+func cmdGet(args []string) {
+	pos := positional(args)
+	if len(pos) < 1 {
+		fmt.Fprintln(os.Stderr, "用法: mykey get NAME [--token vlt_xxx] [--json]")
+		os.Exit(2)
+	}
+	name := pos[0]
+	svc, err := openService()
+	if err != nil {
+		fatal(err)
+	}
+	defer svc.Close()
+
+	actor, isTok, tokErr := resolveActorAndAuth(svc, args)
+	var val string
+	if isTok {
+		v, err := svc.GetWithSvc(name)
+		if err != nil {
+			fatal(err)
+		}
+		val = v
+		_ = svc.DB.Audit(actor, "get", name, crypto.NowUnix())
+	} else if tokErr != nil {
+		// 明确给了 token 但无效 → 直接报错，不回落到主密码提示，避免误导。
+		fatal(tokErr)
+	} else {
+		if err := unlockWithPassword(svc); err != nil {
+			fatal(err)
+		}
+		v, err := svc.GetWithYou(name)
+		if err != nil {
+			fatal(err)
+		}
+		val = v
+		_ = svc.DB.Audit("you", "get", name, crypto.NowUnix())
+	}
+	if hasFlag(args, "--json") {
+		fmt.Printf("{\"name\":%q,\"value\":%q}\n", name, val)
+	} else {
+		fmt.Println(val)
+	}
+}
+
+func cmdSet(args []string) {
+	pos := positional(args)
+	if len(pos) < 2 {
+		fmt.Fprintln(os.Stderr, "用法: mykey set NAME VALUE [--group cloudflare/prod] [--kind api_key] [--note 说明]  （NAME 也可写 group/name）")
+		os.Exit(2)
+	}
+	svc, err := openService()
+	if err != nil {
+		fatal(err)
+	}
+	defer svc.Close()
+	if err := unlockWithPassword(svc); err != nil {
+		fatal(err)
+	}
+	kind := flagVal(args, "--kind")
+	if kind == "" {
+		kind = "secret"
+	}
+	note := flagVal(args, "--note")
+	group := flagVal(args, "--group")
+	if err := svc.SetSecretGrouped("you", group, pos[0], kind, note, pos[1]); err != nil {
+		fatal(err)
+	}
+	fmt.Printf("✅ 已保存 %s\n", pos[0])
+}
+
+func cmdList(args []string) {
+	svc, err := openService()
+	if err != nil {
+		fatal(err)
+	}
+	defer svc.Close()
+	// 列出名称不需要解锁（元信息明文）；带 token 只是审计
+	actor, isTok, _ := resolveActorAndAuth(svc, args)
+	secs, err := svc.DB.ListSecrets()
+	if err != nil {
+		fatal(err)
+	}
+	if isTok {
+		_ = svc.DB.Audit(actor, "list", "", crypto.NowUnix())
+	}
+	if hasFlag(args, "--json") {
+		fmt.Print("[")
+		for i, s := range secs {
+			if i > 0 {
+				fmt.Print(",")
+			}
+			fmt.Printf("{\"name\":%q,\"group\":%q,\"full_name\":%q,\"kind\":%q,\"note\":%q,\"created_at\":%d,\"updated_at\":%d}",
+				s.Name, s.Group, s.FullName(), s.Kind, s.Note, s.CreatedAt, s.UpdatedAt)
+		}
+		fmt.Println("]")
+		return
+	}
+	// 按组显示：空组显示为 （未分组）
+	curGroup := "\x00unset"
+	for _, s := range secs {
+		g := s.Group
+		if g != curGroup {
+			curGroup = g
+			label := g
+			if label == "" {
+				label = "（未分组）"
+			}
+			fmt.Printf("[%s]\n", label)
+		}
+		fmt.Printf("  %-24s %-10s %s\n", s.Name, s.Kind, crypto.FormatTime(s.UpdatedAt))
+	}
+}
+
+func cmdDel(args []string) {
+	pos := positional(args)
+	if len(pos) < 1 {
+		fmt.Fprintln(os.Stderr, "用法: mykey del NAME")
+		os.Exit(2)
+	}
+	svc, err := openService()
+	if err != nil {
+		fatal(err)
+	}
+	defer svc.Close()
+	if err := unlockWithPassword(svc); err != nil {
+		fatal(err)
+	}
+	ok, err := svc.DB.DeleteSecret(pos[0])
+	if err != nil {
+		fatal(err)
+	}
+	if !ok {
+		fmt.Fprintf(os.Stderr, "未找到: %s\n", pos[0])
+		os.Exit(1)
+	}
+	_ = svc.DB.Audit("you", "delete", pos[0], crypto.NowUnix())
+	fmt.Printf("✅ 已删除 %s\n", pos[0])
+}
+
+func cmdToken(args []string) {
+	if len(args) < 1 {
+		fmt.Fprintln(os.Stderr, "用法: mykey token create|list|revoke ...")
+		os.Exit(2)
+	}
+	svc, err := openService()
+	if err != nil {
+		fatal(err)
+	}
+	defer svc.Close()
+	switch args[0] {
+	case "create":
+		if err := unlockWithPassword(svc); err != nil {
+			fatal(err)
+		}
+		name := flagVal(args, "--name")
+		if name == "" {
+			name = "ai"
+		}
+		ttl, _ := parseTTL(flagVal(args, "--ttl"))
+		plain, err := svc.CreateReadonlyToken(name, ttl)
+		if err != nil {
+			fatal(err)
+		}
+		fmt.Println("只读 token（请保存，明文只显示一次）:")
+		fmt.Println(plain)
+		fmt.Println("给 AI 用: mykey get NAME --token " + plain)
+	case "list":
+		toks, err := svc.DB.ListTokens()
+		if err != nil {
+			fatal(err)
+		}
+		if hasFlag(args, "--json") {
+			fmt.Print("[")
+			for i, t := range toks {
+				if i > 0 {
+					fmt.Print(",")
+				}
+				fmt.Printf("{\"id\":%d,\"name\":%q,\"revoked\":%v,\"expires_at\":%d}", t.ID, t.Name, t.Revoked, t.ExpiresAt)
+			}
+			fmt.Println("]")
+			return
+		}
+		for _, t := range toks {
+			st := "启用"
+			if t.Revoked {
+				st = "已撤销"
+			}
+			exp := "永久"
+			if t.ExpiresAt > 0 {
+				exp = crypto.FormatTime(t.ExpiresAt)
+			}
+			fmt.Printf("id=%-4d %-16s %s 过期:%s\n", t.ID, t.Name, st, exp)
+		}
+	case "revoke":
+		if err := unlockWithPassword(svc); err != nil {
+			fatal(err)
+		}
+		pos := positional(args[1:])
+		if len(pos) < 1 {
+			fmt.Fprintln(os.Stderr, "用法: mykey token revoke ID")
+			os.Exit(2)
+		}
+		var id int64
+		fmt.Sscanf(pos[0], "%d", &id)
+		if err := svc.RevokeToken(id); err != nil {
+			fatal(err)
+		}
+		fmt.Printf("✅ 已撤销 token id=%d\n", id)
+	default:
+		fmt.Fprintf(os.Stderr, "未知子命令: %s\n", args[0])
+		os.Exit(2)
+	}
+}
+
+func cmdAudit(args []string) {
+	svc, err := openService()
+	if err != nil {
+		fatal(err)
+	}
+	defer svc.Close()
+	entries, err := svc.DB.ListAudit(50)
+	if err != nil {
+		fatal(err)
+	}
+	if hasFlag(args, "--json") {
+		fmt.Print("[")
+		for i, a := range entries {
+			if i > 0 {
+				fmt.Print(",")
+			}
+			fmt.Printf("{\"actor\":%q,\"action\":%q,\"target\":%q,\"created_at\":%d}", a.Actor, a.Action, a.Target, a.CreatedAt)
+		}
+		fmt.Println("]")
+		return
+	}
+	for _, a := range entries {
+		fmt.Printf("%s  %-14s %-10s %s\n", crypto.FormatTime(a.CreatedAt), a.Actor, a.Action, a.Target)
+	}
+}
+
+// ---------- Web ----------
+
+func cmdWeb(args []string) {
+	addr := flagVal(args, "--addr")
+	if addr == "" {
+		addr = "127.0.0.1:52015"
+	}
+	svc, err := openService()
+	if err != nil {
+		fatal(err)
+	}
+	defer svc.Close()
+
+	mux := http.NewServeMux()
+	// 静态 UI（内嵌单文件）
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(webIndexHTML)
+	})
+
+	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
+		ok, _ := svc.DB.Initialized()
+		writeJSON(w, map[string]any{"initialized": ok, "unlocked": svc.Unlocked()})
+	})
+	mux.HandleFunc("/api/unlock", func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Password string `json:"password"` }
+		if err := decodeJSON(r, &req); err != nil {
+			writeErr(w, 400, "请求格式错误")
+			return
+		}
+		if err := svc.Unlock(req.Password); err != nil {
+			writeErr(w, 401, err.Error())
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true})
+	})
+	mux.HandleFunc("/api/secrets", func(w http.ResponseWriter, r *http.Request) {
+		if !svc.Unlocked() {
+			writeErr(w, 401, "未解锁")
+			return
+		}
+		switch r.Method {
+		case "GET":
+			secs, err := svc.DB.ListSecrets()
+			if err != nil {
+				writeErr(w, 500, err.Error())
+				return
+			}
+			out := make([]map[string]any, 0)
+			for _, s := range secs {
+				out = append(out, map[string]any{"name": s.Name, "group": s.Group, "full_name": s.FullName(), "kind": s.Kind, "note": s.Note, "created_at": s.CreatedAt, "updated_at": s.UpdatedAt})
+			}
+			writeJSON(w, out)
+		case "POST":
+			var req struct {
+				Name  string `json:"name"`
+				Group string `json:"group"`
+				Kind  string `json:"kind"`
+				Note  string `json:"note"`
+				Value string `json:"value"`
+			}
+			if err := decodeJSON(r, &req); err != nil || req.Name == "" {
+				writeErr(w, 400, "name 不能为空")
+				return
+			}
+			if err := svc.SetSecretGrouped("you(web)", req.Group, req.Name, req.Kind, req.Note, req.Value); err != nil {
+				writeErr(w, 500, err.Error())
+				return
+			}
+			writeJSON(w, map[string]any{"ok": true})
+		default:
+			writeErr(w, 405, "method not allowed")
+		}
+	})
+	mux.HandleFunc("/api/secrets/", func(w http.ResponseWriter, r *http.Request) {
+		if !svc.Unlocked() {
+			writeErr(w, 401, "未解锁")
+			return
+		}
+		name := strings.TrimPrefix(r.URL.Path, "/api/secrets/")
+		switch r.Method {
+		case "GET":
+			v, err := svc.GetWithYou(name)
+			if err != nil {
+				writeErr(w, 404, err.Error())
+				return
+			}
+			_ = svc.DB.Audit("you(web)", "get", name, crypto.NowUnix())
+			writeJSON(w, map[string]any{"name": name, "value": v})
+		case "DELETE":
+			ok, err := svc.DB.DeleteSecret(name)
+			if err != nil || !ok {
+				writeErr(w, 404, "未找到")
+				return
+			}
+			_ = svc.DB.Audit("you(web)", "delete", name, crypto.NowUnix())
+			writeJSON(w, map[string]any{"ok": true})
+		default:
+			writeErr(w, 405, "method not allowed")
+		}
+	})
+
+	// 供 AI 路径的 API（带 token 头）
+	mux.HandleFunc("/api/ai/get", func(w http.ResponseWriter, r *http.Request) {
+		tok := r.Header.Get("Authorization")
+		tok = strings.TrimPrefix(tok, "Bearer ")
+		t, err := svc.AuthToken(tok)
+		if err != nil {
+			writeErr(w, 401, err.Error())
+			return
+		}
+		name := r.URL.Query().Get("name")
+		v, err := svc.GetWithSvc(name)
+		if err != nil {
+			writeErr(w, 404, err.Error())
+			return
+		}
+		_ = svc.DB.Audit("token:"+t.Name, "get", name, crypto.NowUnix())
+		writeJSON(w, map[string]any{"name": name, "value": v})
+	})
+
+	fmt.Printf("🔐 mykey Web: http://%s  (Ctrl+C 停止)\n", addr)
+	if err := http.ListenAndServe(addr, mux); err != nil {
+		fatal(err)
+	}
+}
