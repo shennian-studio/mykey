@@ -31,6 +31,7 @@
   *{box-sizing:border-box}
   html{scrollbar-color:var(--line2) transparent}
   [x-cloak]{display:none!important}
+  html,body{height:100%;overflow:hidden}
   body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
   a{color:var(--accent)}
   ::selection{background:var(--accent);color:#fff}
@@ -48,10 +49,22 @@
   .dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
   .dot.ok{background:var(--ok)} .dot.bad{background:var(--bad)} .dot.wait{background:#C08A2D}
 
-  main{max-width:980px;margin:0 auto;padding:28px 24px 72px}
+  main{max-width:980px;margin:0 auto;padding:20px 24px 16px;display:flex;flex-direction:column;height:calc(100dvh - 63px);min-height:0}
+  /* 未解锁/未初始化时不锁高（内容短，自然高度即可） */
+  main:not(.app-locked){overflow:hidden}
 
   /* 章节：不做卡片，用编号 + 发丝线区隔（账本感） */
-  section{margin-bottom:40px}
+  section{margin-bottom:26px;flex:0 0 auto}
+  /* 列表区占满剩余高度：头部+搜索+分页固定，只有列表体滚动 */
+  .list-section{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;margin-bottom:0}
+  .list-section .sec-head{flex:0 0 auto}
+  .list-section .toolbar{flex:0 0 auto}
+  .list-section .pager{flex:0 0 auto;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+  #secretList{flex:1 1 auto;min-height:0;overflow-y:auto;padding-right:6px;scrollbar-gutter:stable}
+  #secretList::-webkit-scrollbar{width:8px}
+  #secretList::-webkit-scrollbar-thumb{background:var(--line2);border-radius:4px}
+  #secretList::-webkit-scrollbar-track{background:transparent}
+  .app-shell{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
   .sec-head{display:flex;align-items:baseline;gap:12px;border-bottom:2px solid var(--ink);padding-bottom:8px;margin-bottom:18px}
   .sec-no{font-family:var(--mono);font-size:12px;color:var(--accent);font-weight:700}
   .sec-head h2{font-family:var(--serif);font-size:19px;font-weight:700;margin:0;letter-spacing:-.01em}
@@ -128,6 +141,7 @@
   .toolbar{display:flex;gap:10px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
   .toolbar .push{margin-left:auto}
   @media (max-width:640px){ .secret-row{grid-template-columns:1fr} .secret-actions{justify-content:flex-start} }
+  @media (max-width:640px){ main{padding:14px 14px 10px} }
 </style>
 </head>
 <body>
@@ -138,7 +152,7 @@
   </div>
 </header>
 
-<main x-data="mykeyApp()" x-init="init()">
+<main x-data="mykeyApp()" x-init="init()" :class="{'app-locked': !unlocked}">
 
   <!-- 未初始化 -->
   <div class="welcome" x-show="!initialized" x-cloak>
@@ -164,7 +178,7 @@
   </div>
 
   <template x-if="unlocked">
-    <div>
+    <div class="app-shell">
       <!-- 新增 / 编辑 -->
       <section>
         <div class="sec-head">
@@ -199,7 +213,7 @@
       </section>
 
       <!-- 列表 -->
-      <section>
+      <section class="list-section">
         <div class="sec-head"><span class="sec-no">02</span><h2>全部密钥</h2></div>
         <div class="toolbar">
           <div class="searchbox" style="flex:1;min-width:220px">
@@ -389,8 +403,9 @@ function mykeyApp(){
     goPage(p){
       const lp = this.lastPage();
       if(!p || p<1) p=1; if(p>lp) p=lp;
-      this.page = p; this.loadPage();
-      window.scrollTo({top:0, behavior:'smooth'});
+      this.page = p;
+      const el=document.getElementById('secretList'); if(el) el.scrollTop=0;
+      this.loadPage();
     },
     setPerPage(){ this.page=1; this.loadPage(); },
     resetForm(){
@@ -402,7 +417,7 @@ function mykeyApp(){
       this.form.name = i>=0 ? full.slice(i+1) : full;
       this.form.group = i>=0 ? full.slice(0,i) : '';
       this.editing = true; this.showVal = true;
-      window.scrollTo({top:0,behavior:'smooth'});
+      const nm=document.querySelector('input[x-model="form.name"]'); if(nm){ nm.focus(); nm.select(); }
       this.toast('已填入上方表单，改完点“更新”');
     },
     async save(){
