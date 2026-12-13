@@ -628,11 +628,11 @@ func cmdWeb(args []string) {
 			if s.IsPinned() {
 				pinMark = `<span class="chip chip-pin" title="已收藏">已收藏</span>`
 			}
-			fmt.Fprintf(w, `<div class="secret-row" data-full="%s" data-search="%s" tabindex="0">
+			fmt.Fprintf(w, `<div class="secret-row" data-full="%s" data-search="%s" data-ver="%d" tabindex="0">
 				<div class="secret-main">
 					<span class="secret-name">%s</span>
 					<span class="chip">%s</span>
-					<span class="chip chip-ver">v%d</span>%s
+					%s
 				</div>
 				<div class="secret-side">
 					<div class="secret-meta">
@@ -647,9 +647,9 @@ func cmdWeb(args []string) {
 			</div>`,
 				html.EscapeString(s.FullName()),
 				html.EscapeString(strings.ToLower(s.FullName()+" "+s.Note)),
+				ver,
 				html.EscapeString(s.Name),
 				html.EscapeString(s.Kind),
-				ver,
 				pinMark,
 				html.EscapeString(crypto.FormatTime(s.UpdatedAt)),
 				html.EscapeString(s.Note),

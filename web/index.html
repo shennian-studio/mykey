@@ -1103,7 +1103,7 @@ function mykeyApp(){
       if(row){
         const chips=row.querySelectorAll('.chip');
         kind=chips[0]?chips[0].textContent.trim():'';
-        const vm=row.querySelector('.chip-ver'); ver=vm?parseInt((vm.textContent||'').replace(/^v/,''),10)||0:0;
+        ver=parseInt(row.dataset.ver||'0',10)||0;
         const nt=row.querySelector('.secret-note'); note=nt?nt.textContent.trim():'';
         const dim=row.querySelector('.secret-meta .dim'); upd=0; // 时间文本只展示原文，抽屉里用 note 行兜底
         this._drawerTimeText = dim?dim.textContent.trim():'';
