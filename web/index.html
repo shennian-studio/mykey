@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MyKey</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231A1714'/%3E%3Ccircle cx='16' cy='13' r='6' fill='none' stroke='%23D96A4A' stroke-width='2.5'/%3E%3Cpath d='M16 19v7M12.5 22.5h7M12.5 26h7' stroke='%23D96A4A' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E">
+<script>
+  /* 首帧前应用已保存的主题，避免刷新时先亮后暗闪烁 */
+  try{ var __t = localStorage.getItem('mykey-theme'); if(__t==='dark'||__t==='light') document.documentElement.dataset.theme=__t; }catch(e){}
+</script>
 <script src="/vendor/htmx.min.js"></script>
 <script defer src="/vendor/alpine.min.js"></script>
 <style>
@@ -19,9 +23,11 @@
     --mono:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
   }
   @media (prefers-color-scheme: dark){
-    :root{ --paper:#16140F; --paper2:#1E1B15; --ink:#EDE8DC; --ink2:#B8B1A1; --dim:#7E7768;
+    :root:not([data-theme="light"]){ --paper:#16140F; --paper2:#1E1B15; --ink:#EDE8DC; --ink2:#B8B1A1; --dim:#7E7768;
            --line:#353026; --line2:#4A4332; --accent:#D96A4A; }
   }
+  :root[data-theme="dark"]{ --paper:#16140F; --paper2:#1E1B15; --ink:#EDE8DC; --ink2:#B8B1A1; --dim:#7E7768;
+           --line:#353026; --line2:#4A4332; --accent:#D96A4A; }
   *{box-sizing:border-box}
   html{scrollbar-color:var(--line2) transparent}
   [x-cloak]{display:none!important}
@@ -35,6 +41,10 @@
   .wordmark{font-family:var(--serif);font-size:26px;font-weight:700;letter-spacing:-.01em;line-height:1}
   .wordmark .k{color:var(--accent)}
   .status{margin-left:auto;font-size:13px;color:var(--ink2);display:flex;align-items:center;gap:7px;white-space:nowrap}
+  .theme-btn{appearance:none;width:26px;height:26px;border-radius:50%;border:1px solid var(--line2);cursor:pointer;padding:0;flex:0 0 auto;transition:border-color .12s}
+  .theme-btn.light{background:var(--paper);border-color:var(--line2)}
+  .theme-btn.dark{background:var(--ink);border-color:var(--ink)}
+  .theme-btn:hover{border-color:var(--accent)}
   .dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
   .dot.ok{background:var(--ok)} .dot.bad{background:var(--bad)} .dot.wait{background:#C08A2D}
 
@@ -50,7 +60,8 @@
   label{display:block;font-size:12.5px;color:var(--ink2);margin-bottom:5px}
   input,select{width:100%;background:#fff;border:1px solid var(--line2);border-radius:3px;color:var(--ink);
     padding:9px 11px;font:14px var(--sans);transition:border-color .12s}
-  @media (prefers-color-scheme: dark){ input,select{background:var(--paper2)} }
+  @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) input, :root:not([data-theme="light"]) select{background:var(--paper2)} }
+  :root[data-theme="dark"] input, :root[data-theme="dark"] select{background:var(--paper2)}
   input:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
   input::placeholder{color:var(--dim)}
   .mono{font-family:var(--mono);word-break:break-all}
@@ -123,7 +134,7 @@
 <header>
   <div class="bar">
     <div class="wordmark">My<span class="k">Key</span></div>
-    <span class="status"><span id="statusDot" class="dot"></span><span id="statusTxt">…</span></span>
+    <span class="status"><button type="button" id="themeBtn" class="theme-btn" aria-label="切换黑白" title="切换黑白"></button><span id="statusDot" class="dot"></span><span id="statusTxt">…</span></span>
   </div>
 </header>
 
@@ -263,6 +274,38 @@
   </div>
 </main>
 
+<script>
+/* 主题按钮：独立于 Alpine 生命周期绑定，避免 init 重入导致一次点击切换两次 */
+(function(){
+  function isDark(){
+    const t=document.documentElement.dataset.theme;
+    if(t==='dark') return true;
+    if(t==='light') return false;
+    return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  }
+  function sync(){
+    const b=document.getElementById('themeBtn'); if(!b) return;
+    const dark=isDark();
+    b.className='theme-btn '+(dark?'dark':'light');
+    b.title=dark?'切到白色':'切到黑色';
+  }
+  function toggle(){
+    const next=isDark()?'light':'dark';
+    document.documentElement.dataset.theme=next;
+    try{ localStorage.setItem('mykey-theme', next); }catch(e){}
+    sync();
+  }
+  function bind(){
+    const b=document.getElementById('themeBtn'); if(!b || b.__themeBound) return;
+    b.__themeBound=true;
+    b.addEventListener('click', toggle);
+    sync();
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', bind);
+  else bind();
+  window.__mykeyThemeSync = sync;
+})();
+</script>
 <script>
 function mykeyApp(){
   return {
@@ -430,6 +473,24 @@ function mykeyApp(){
       }
     },
     fmtTime(ts){ if(!ts) return '-'; return new Date(ts*1000).toLocaleString('zh-CN',{hour12:false}); },
+    isDark(){
+      const t=document.documentElement.dataset.theme;
+      if(t==='dark') return true;
+      if(t==='light') return false;
+      return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    },
+    syncThemeBtn(){
+      const b=document.getElementById('themeBtn'); if(!b) return;
+      const dark=this.isDark();
+      b.className='theme-btn '+(dark?'dark':'light');
+      b.title=dark?'切到白色':'切到黑色';
+    },
+    toggleTheme(){
+      const next=this.isDark()?'light':'dark';
+      document.documentElement.dataset.theme=next;
+      try{ localStorage.setItem('mykey-theme', next); }catch(e){}
+      this.syncThemeBtn();
+    },
     toast(text, bad){
       const id=++this._toastId;
       this.toasts.push({id,text,bad:!!bad});
