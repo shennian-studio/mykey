@@ -489,7 +489,7 @@
       <div class="rm-head" x-text="rowMenu.full"></div>
       <button type="button" @click="rowMenuAct('view')">查看<span class="dim">Enter</span></button>
       <button type="button" @click="rowMenuAct('hist')">历史</button>
-      <button type="button" @click="rowMenuAct('fill')">填入表单</button>
+      <button type="button" @click="rowMenuAct('fill')">编辑</button>
       <button type="button" @click="rowMenuAct('pin')" x-text="rowMenu.pinned ? '取消收藏' : '收藏'"></button>
       <button type="button" class="danger" @click="rowMenuAct('del')">删除</button>
     </div>
@@ -995,6 +995,22 @@ function mykeyApp(){
       this.$nextTick(()=>{ const nm=document.querySelector('input[x-model="form.name"]'); if(nm){ nm.focus(); nm.select(); } });
       this.toast('已填入上方表单，改完点“更新”');
     },
+    async editSecret(full){
+      // 拉当前值填进表单再改，不用用户重新粘贴
+      const i = full.lastIndexOf('/');
+      this.form.name = i>=0 ? full.slice(i+1) : full;
+      this.form.group = i>=0 ? full.slice(0,i) : '';
+      try{
+        const r = await fetch('/api/secrets/'+encodeURIComponent(full));
+        const d = await r.json().catch(()=>({}));
+        if(!r.ok){ this.toast(d.error||'读取失败', true); return; }
+        this.form.value = d.value || '';
+        this.editing = true; this.showVal = true;
+        this.navigate('store');
+        this.$nextTick(()=>{ const nm=document.querySelector('input[x-model="form.name"]'); if(nm){ nm.focus(); nm.select(); } });
+        this.toast('正在编辑 '+full+'，改完点“更新”');
+      }catch(e){ this.toast(e.message, true); }
+    },
     async save(){
       this.busy=true;
       try{
@@ -1055,6 +1071,7 @@ function mykeyApp(){
       if(act==='view') this.openView(full);
       else if(act==='hist') this.openHist(full);
       else if(act==='fill') this.fillForm(full);
+      else if(act==='edit') this.editSecret(full);
       else if(act==='pin') this.togglePin(full);
       else if(act==='del') this.del(full);
     },
@@ -1082,6 +1099,7 @@ function mykeyApp(){
       if(act==='view') this.openView(full);
       else if(act==='hist') this.openHist(full);
       else if(act==='fill') this.fillForm(full);
+      else if(act==='edit') this.editSecret(full);
       else if(act==='pin') this.togglePin(full);
       else if(act==='del') this.del(full);
     },
