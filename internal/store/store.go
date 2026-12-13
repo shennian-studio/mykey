@@ -174,11 +174,10 @@ func (d *DB) GetSecret(full string) (*Secret, error) {
 }
 
 // SplitFullName 把 "group/name" 拆成 (group, name)；无斜杠则组为空。
+// 按最后一个斜杠拆：分组本身可含层级（如 cloudflare/prod），名称是最后一段。
 func SplitFullName(full string) (group, name string) {
-	for i := 0; i < len(full); i++ {
-		if full[i] == '/' {
-			return full[:i], full[i+1:]
-		}
+	if i := strings.LastIndex(full, "/"); i >= 0 {
+		return full[:i], full[i+1:]
 	}
 	return "", full
 }
