@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"mykey/internal/crypto"
@@ -579,14 +581,27 @@ func cmdWeb(args []string) {
 			writeErr(w, 401, "未解锁")
 			return
 		}
-		secs, err := svc.DB.ListSecrets()
+		q := r.URL.Query().Get("q")
+		page, perPage, offset := parsePaging(r.URL.Query())
+		secs, total, counts, err := svc.DB.ListPage(q, perPage, offset)
 		if err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		// 分页状态供 Alpine 读取（按钮 disabled / 页码条用）
+		w.Header().Set("X-Total", strconv.Itoa(total))
+		w.Header().Set("X-Page", strconv.Itoa(page))
+		w.Header().Set("X-Per-Page", strconv.Itoa(perPage))
 		if len(secs) == 0 {
-			_, _ = w.Write([]byte(`<div class="empty-state"><div class="empty-icon">🔐</div><p>暂无密钥</p><p class="dim">用上方表单新增第一个。</p></div>`))
+			if strings.TrimSpace(q) != "" {
+				_, _ = w.Write([]byte(`<div class="empty-state"><p>没有匹配的密钥</p><p class="dim">换个关键词试试。</p></div>`))
+			} else if total == 0 {
+				_, _ = w.Write([]byte(`<div class="empty-state"><div class="empty-icon">🔐</div><p>暂无密钥</p><p class="dim">用上方表单新增第一个。</p></div>`))
+			} else {
+				_, _ = w.Write([]byte(`<div class="empty-state"><p>这一页没有数据，点「加载更多」或回到第一页。</p></div>`))
+			}
+			fmt.Fprintf(w, `<template id="pg-meta" data-total="%d" data-page="%d" data-per-page="%d"></template>`, total, page, perPage)
 			return
 		}
 		lastG := "\x00unset"
@@ -602,7 +617,7 @@ func cmdWeb(args []string) {
 					label = "未分组"
 				}
 				fmt.Fprintf(w, `<div class="group-head" data-group="%s"><span class="group-name">%s</span><span class="group-count">%d</span></div>`,
-					html.EscapeString(s.Group), html.EscapeString(label), countGroup(secs, s.Group))
+					html.EscapeString(s.Group), html.EscapeString(label), counts[s.Group])
 			}
 			fmt.Fprintf(w, `<div class="secret-row" data-full="%s" data-search="%s">
 				<div class="secret-main">
@@ -630,6 +645,8 @@ func cmdWeb(args []string) {
 				html.EscapeString(s.Note),
 				html.EscapeString(s.FullName()), html.EscapeString(s.FullName()), html.EscapeString(s.FullName()), html.EscapeString(s.FullName()))
 		}
+		// 追加式分页的终页标记交给前端；这里同时输出总数供 header 以外读取
+		fmt.Fprintf(w, `<template id="pg-meta" data-total="%d" data-page="%d" data-per-page="%d"></template>`, total, page, perPage)
 	})
 
 	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
@@ -655,7 +672,29 @@ func cmdWeb(args []string) {
 		}
 		switch r.Method {
 		case "GET":
-			secs, err := svc.DB.ListSecrets()
+			// 兼容旧调用：无 q/page 参数时仍返回全量裸数组；
+			// 只要带 q 或 page（或 paged=1）就返回分页信封。
+			qv := r.URL.Query()
+			if !qv.Has("q") && !qv.Has("page") && !qv.Has("paged") {
+				secs, err := svc.DB.ListSecrets()
+				if err != nil {
+					writeErr(w, 500, err.Error())
+					return
+				}
+				out := make([]map[string]any, 0)
+				for _, s := range secs {
+					ver := s.Version
+					if ver <= 0 {
+						ver = 1
+					}
+					out = append(out, map[string]any{"name": s.Name, "group": s.Group, "full_name": s.FullName(), "kind": s.Kind, "note": s.Note, "version": ver, "created_at": s.CreatedAt, "updated_at": s.UpdatedAt})
+				}
+				writeJSON(w, out)
+				return
+			}
+			q := qv.Get("q")
+			page, perPage, offset := parsePaging(qv)
+			secs, total, _, err := svc.DB.ListPage(q, perPage, offset)
 			if err != nil {
 				writeErr(w, 500, err.Error())
 				return
@@ -668,7 +707,7 @@ func cmdWeb(args []string) {
 				}
 				out = append(out, map[string]any{"name": s.Name, "group": s.Group, "full_name": s.FullName(), "kind": s.Kind, "note": s.Note, "version": ver, "created_at": s.CreatedAt, "updated_at": s.UpdatedAt})
 			}
-			writeJSON(w, out)
+			writeJSON(w, map[string]any{"items": out, "total": total, "page": page, "per_page": perPage})
 		case "POST":
 			var req struct {
 				Name  string `json:"name"`
@@ -781,4 +820,25 @@ func countGroup(secs []store.Secret, g string) int {
 		}
 	}
 	return n
+}
+
+
+// parsePaging 解析分页参数（page 从 1 起，per_page 默认 50，上限 500）。
+func parsePaging(q url.Values) (page, perPage, offset int) {
+	page = 1
+	if v := q.Get("page"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			page = n
+		}
+	}
+	perPage = 50
+	if v := q.Get("per_page"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			perPage = n
+		}
+	}
+	if perPage > 500 {
+		perPage = 500
+	}
+	return page, perPage, (page - 1) * perPage
 }

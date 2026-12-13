@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	_ "modernc.org/sqlite"
 )
@@ -194,6 +195,58 @@ func (d *DB) ListSecrets() ([]Secret, error) {
 		out = append(out, s)
 	}
 	return out, rows.Err()
+}
+
+// ListPage 分页查询；q 非空时按 name/group/note 做大小写不敏感的子串匹配。
+// 返回本页数据、过滤后总数、以及各分组在全量过滤结果中的计数。
+func (d *DB) ListPage(q string, limit, offset int) ([]Secret, int, map[string]int, error) {
+	q = strings.TrimSpace(q)
+	where, args := "", []any{}
+	if q != "" {
+		esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(q))
+		like := "%" + esc + "%"
+		where = ` WHERE lower(name) LIKE ? ESCAPE '\' OR lower(group_name) LIKE ? ESCAPE '\' OR lower(note) LIKE ? ESCAPE '\'`
+		args = append(args, like, like, like)
+	}
+	var total int
+	if err := d.sql.QueryRow(`SELECT COUNT(*) FROM secrets`+where, args...).Scan(&total); err != nil {
+		return nil, 0, nil, err
+	}
+	counts := map[string]int{}
+	{
+		rows, err := d.sql.Query(`SELECT group_name, COUNT(*) FROM secrets`+where+` GROUP BY group_name`, args...)
+		if err != nil {
+			return nil, 0, nil, err
+		}
+		for rows.Next() {
+			var g string
+			var n int
+			if err := rows.Scan(&g, &n); err != nil {
+				rows.Close()
+				return nil, 0, nil, err
+			}
+			counts[g] = n
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, 0, nil, err
+		}
+	}
+	args2 := append(append([]any{}, args...), limit, offset)
+	rows, err := d.sql.Query(`SELECT id,name,group_name,kind,note,version,created_at,updated_at FROM secrets`+where+` ORDER BY group_name, name LIMIT ? OFFSET ?`, args2...)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	defer rows.Close()
+	var out []Secret
+	for rows.Next() {
+		var s Secret
+		if err := rows.Scan(&s.ID, &s.Name, &s.Group, &s.Kind, &s.Note, &s.Version, &s.CreatedAt, &s.UpdatedAt); err != nil {
+			return nil, 0, nil, err
+		}
+		out = append(out, s)
+	}
+	return out, total, counts, rows.Err()
 }
 
 func (d *DB) DeleteSecret(full string) (bool, error) {

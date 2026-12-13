@@ -108,6 +108,9 @@
     padding:10px 14px;font-size:13.5px;max-width:360px}
   .toast.bad{border-left-color:var(--bad)}
 
+  .pager{display:flex;align-items:center;gap:10px;margin-top:18px;flex-wrap:wrap}
+  .pager .info{font-family:var(--mono);font-size:12px;color:var(--dim)}
+  .pager select{width:auto;padding:5px 8px;font-size:13px}
   .htmx-indicator{opacity:0;transition:opacity .15s}
   .htmx-request .htmx-indicator{opacity:1}
   .searchbox{max-width:520px}
@@ -189,7 +192,7 @@
         <div class="sec-head"><span class="sec-no">02</span><h2>全部密钥</h2></div>
         <div class="toolbar">
           <div class="searchbox" style="flex:1;min-width:220px">
-            <input x-model="query" @input="applySearch()" placeholder="按名称、分组或备注筛选…" id="searchInput">
+            <input x-model="query" @input="onQuery()" placeholder="按名称、分组或备注筛选…" id="searchInput">
           </div>
           <button type="button" class="btn push" @click="refreshList()">刷新</button>
           <span class="htmx-indicator dim">加载中…</span>
@@ -198,7 +201,20 @@
              hx-get="/partials/secrets"
              hx-trigger="load, refreshSecrets from:body"
              hx-swap="innerHTML"
+             hx-vals='{"page": 1}'
              @click="onRowClick($event)">
+        </div>
+        <div class="pager" x-show="total>0">
+          <button type="button" class="btn" :disabled="page<=1 || loading" @click="goPage(1)">第一页</button>
+          <button type="button" class="btn" :disabled="page<=1 || loading" @click="goPage(page-1)">上一页</button>
+          <button type="button" class="btn" :disabled="!hasNext || loading" @click="goPage(page+1)">下一页</button>
+          <button type="button" class="btn" :disabled="!hasNext || loading" @click="goPage(lastPage())">末页</button>
+          <span class="info" x-text="pagerText()"></span>
+          <label class="dim" style="display:inline">每页
+            <select x-model.number="perPage" @change="setPerPage()">
+              <option value="20">20</option><option value="50">50</option><option value="100">100</option><option value="200">200</option>
+            </select>
+          </label>
         </div>
       </section>
     </div>
@@ -252,6 +268,7 @@ function mykeyApp(){
   return {
     initialized:false, unlocked:false, busy:false, errText:'',
     password:'', query:'', showVal:false, editing:false,
+    page:1, perPage:50, total:0, loading:false, _searchTimer:null,
     form:{name:'',group:'',kind:'api_key',note:'',value:''},
     modal:{
       view:{open:false,title:'',value:''},
@@ -268,8 +285,8 @@ function mykeyApp(){
           e.preventDefault(); const el=document.getElementById('searchInput'); if(el) el.focus();
         }
       });
-      // 列表被 HTMX 替换后，必须重新应用搜索过滤（否则看起来像"搜索失效"）。
-      document.body.addEventListener('htmx:afterSwap', ()=>this.applySearch());
+      // 搜索已走服务端 ?q=，列表片段到达后只需同步分页元信息。
+      document.body.addEventListener('htmx:afterSwap', (e)=>{ if(e.detail && e.detail.target && e.detail.target.id==='secretList') this.syncPagerFromDom(); });
     },
     setStatus(d){
       const dot=document.getElementById('statusDot'), txt=document.getElementById('statusTxt');
@@ -291,24 +308,48 @@ function mykeyApp(){
       finally{ this.busy=false; }
     },
     refreshList(){
-      if(window.htmx){ try{ htmx.process(document.body); }catch(e){} }
-      document.body.dispatchEvent(new CustomEvent('refreshSecrets'));
+      this.page = 1;
+      this.loadPage();
     },
-    applySearch(){
-      const q = (this.query||'').trim().toLowerCase();
-      document.querySelectorAll('.secret-row').forEach(row=>{
-        const hit = !q || (row.dataset.search||'').includes(q);
-        row.style.display = hit ? '' : 'none';
-      });
-      document.querySelectorAll('.group-head').forEach(head=>{
-        let n = head.nextElementSibling, any=false;
-        while(n && !n.classList.contains('group-head')){
-          if(n.classList.contains('secret-row') && n.style.display!=='none'){ any=true; break; }
-          n = n.nextElementSibling;
-        }
-        head.style.display = any ? '' : 'none';
-      });
+    reloadCurrent(){
+      this.loadPage();
     },
+    loadPage(){
+      // 直接用 htmx.ajax 拉片段并替换 #secretList，携带当前 q/page/per_page，避免依赖 trigger 序列化。
+      const el = document.getElementById('secretList'); if(!el || !window.htmx) return;
+      const params = new URLSearchParams({q:(this.query||'').trim(), page:String(this.page), per_page:String(this.perPage)});
+      this.loading = true;
+      const done = ()=>{ this.loading=false; this.syncPagerFromDom(); };
+      try{
+        const p = htmx.ajax('GET', '/partials/secrets?'+params.toString(), {target:'#secretList', swap:'innerHTML'});
+        if(p && p.then){ p.then(done).catch(done); } else { setTimeout(done, 300); }
+      }catch(e){ this.loading=false; }
+    },
+    onQuery(){
+      if(this._searchTimer) clearTimeout(this._searchTimer);
+      this._searchTimer = setTimeout(()=>{ this.page=1; this.loadPage(); }, 250);
+    },
+    syncPagerFromDom(){
+      const m = document.getElementById('pg-meta'); if(!m) return;
+      const t = parseInt(m.dataset.total||'0',10), pg = parseInt(m.dataset.page||'1',10), pp = parseInt(m.dataset.perPage||String(this.perPage),10);
+      if(!isNaN(t)) this.total = t;
+      if(!isNaN(pg)) this.page = pg;
+      if(!isNaN(pp) && pp>0) this.perPage = pp;
+    },
+    get hasNext(){ return this.page*this.perPage < this.total; },
+    lastPage(){ const n = Math.max(1, Math.ceil(this.total/Math.max(1,this.perPage))); return n; },
+    pagerText(){
+      if(!this.total) return '';
+      const from = (this.page-1)*this.perPage+1, to = Math.min(this.total, this.page*this.perPage);
+      return from+'–'+to+' / '+this.total+' 条 · 第 '+this.page+'/'+this.lastPage()+' 页';
+    },
+    goPage(p){
+      const lp = this.lastPage();
+      if(!p || p<1) p=1; if(p>lp) p=lp;
+      this.page = p; this.loadPage();
+      window.scrollTo({top:0, behavior:'smooth'});
+    },
+    setPerPage(){ this.page=1; this.loadPage(); },
     resetForm(){
       this.form={name:'',group:'',kind:'api_key',note:'',value:''};
       this.editing=false; this.showVal=false;
