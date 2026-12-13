@@ -2,6 +2,7 @@ package main
 
 import (
 	_ "embed"
+	"encoding/json"
 	"fmt"
 	"html"
 	"net/http"
@@ -582,8 +583,11 @@ func cmdWeb(args []string) {
 			return
 		}
 		q := r.URL.Query().Get("q")
+		sortBy := r.URL.Query().Get("sort")
+		groupF := r.URL.Query().Get("group")
+		pinnedOnly := r.URL.Query().Get("pinned") == "1"
 		page, perPage, offset := parsePaging(r.URL.Query())
-		secs, total, counts, err := svc.DB.ListPage(q, perPage, offset)
+		secs, total, counts, err := svc.DB.ListPageFiltered(q, sortBy, groupF, pinnedOnly, perPage, offset)
 		if err != nil {
 			writeErr(w, 500, err.Error())
 			return
@@ -602,6 +606,7 @@ func cmdWeb(args []string) {
 				_, _ = w.Write([]byte(`<div class="empty-state"><p>这一页没有数据，点「加载更多」或回到第一页。</p></div>`))
 			}
 			fmt.Fprintf(w, `<template id="pg-meta" data-total="%d" data-page="%d" data-per-page="%d"></template>`, total, page, perPage)
+			fmt.Fprintf(w, `<div id="tree-meta" hidden>%s</div>`, groupCountsJSON(counts))
 			return
 		}
 		lastG := "\x00unset"
@@ -619,21 +624,28 @@ func cmdWeb(args []string) {
 				fmt.Fprintf(w, `<div class="group-head" data-group="%s"><span class="group-name">%s</span><span class="group-count">%d</span></div>`,
 					html.EscapeString(s.Group), html.EscapeString(label), counts[s.Group])
 			}
-			fmt.Fprintf(w, `<div class="secret-row" data-full="%s" data-search="%s">
+			pinMark := ""
+			if s.IsPinned() {
+				pinMark = `<span class="chip chip-pin" title="已收藏">已收藏</span>`
+			}
+			fmt.Fprintf(w, `<div class="secret-row" data-full="%s" data-search="%s" tabindex="0">
 				<div class="secret-main">
 					<span class="secret-name">%s</span>
 					<span class="chip">%s</span>
-					<span class="chip chip-ver">v%d</span>
+					<span class="chip chip-ver">v%d</span>%s
 				</div>
-				<div class="secret-meta">
-					<span class="dim">%s</span>
-					<span class="secret-note">%s</span>
-				</div>
-				<div class="secret-actions">
-					<button class="btn btn-text" data-act="view" data-full="%s">查看</button>
-					<button class="btn btn-text" data-act="hist" data-full="%s">历史</button>
-					<button class="btn btn-text" data-act="fill" data-full="%s">填入</button>
-					<button class="btn btn-text danger" data-act="del" data-full="%s">删除</button>
+				<div class="secret-side">
+					<div class="secret-meta">
+						<span class="dim">%s</span>
+						<span class="secret-note" title="%s">%s</span>
+					</div>
+					<div class="secret-actions">
+						<button class="btn btn-text" data-act="view" data-full="%s">查看</button>
+						<button class="btn btn-text" data-act="hist" data-full="%s">历史</button>
+						<button class="btn btn-text" data-act="fill" data-full="%s">填入</button>
+						<button class="btn btn-text" data-act="pin" data-full="%s">%s</button>
+						<button class="btn btn-text danger" data-act="del" data-full="%s">删除</button>
+					</div>
 				</div>
 			</div>`,
 				html.EscapeString(s.FullName()),
@@ -641,12 +653,17 @@ func cmdWeb(args []string) {
 				html.EscapeString(s.Name),
 				html.EscapeString(s.Kind),
 				ver,
+				pinMark,
 				html.EscapeString(crypto.FormatTime(s.UpdatedAt)),
 				html.EscapeString(s.Note),
-				html.EscapeString(s.FullName()), html.EscapeString(s.FullName()), html.EscapeString(s.FullName()), html.EscapeString(s.FullName()))
+				html.EscapeString(s.Note),
+				html.EscapeString(s.FullName()), html.EscapeString(s.FullName()), html.EscapeString(s.FullName()), html.EscapeString(s.FullName()),
+				pinLabel(s.IsPinned()),
+				html.EscapeString(s.FullName()))
 		}
 		// 追加式分页的终页标记交给前端；这里同时输出总数供 header 以外读取
 		fmt.Fprintf(w, `<template id="pg-meta" data-total="%d" data-page="%d" data-per-page="%d"></template>`, total, page, perPage)
+		fmt.Fprintf(w, `<div id="tree-meta" hidden>%s</div>`, groupCountsJSON(counts))
 	})
 
 	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
@@ -687,14 +704,14 @@ func cmdWeb(args []string) {
 					if ver <= 0 {
 						ver = 1
 					}
-					out = append(out, map[string]any{"name": s.Name, "group": s.Group, "full_name": s.FullName(), "kind": s.Kind, "note": s.Note, "version": ver, "created_at": s.CreatedAt, "updated_at": s.UpdatedAt})
+					out = append(out, map[string]any{"name": s.Name, "group": s.Group, "full_name": s.FullName(), "kind": s.Kind, "note": s.Note, "version": ver, "pinned": s.IsPinned(), "created_at": s.CreatedAt, "updated_at": s.UpdatedAt})
 				}
 				writeJSON(w, out)
 				return
 			}
 			q := qv.Get("q")
 			page, perPage, offset := parsePaging(qv)
-			secs, total, _, err := svc.DB.ListPage(q, perPage, offset)
+			secs, total, _, err := svc.DB.ListPage(q, qv.Get("sort"), perPage, offset)
 			if err != nil {
 				writeErr(w, 500, err.Error())
 				return
@@ -705,7 +722,7 @@ func cmdWeb(args []string) {
 				if ver <= 0 {
 					ver = 1
 				}
-				out = append(out, map[string]any{"name": s.Name, "group": s.Group, "full_name": s.FullName(), "kind": s.Kind, "note": s.Note, "version": ver, "created_at": s.CreatedAt, "updated_at": s.UpdatedAt})
+				out = append(out, map[string]any{"name": s.Name, "group": s.Group, "full_name": s.FullName(), "kind": s.Kind, "note": s.Note, "version": ver, "pinned": s.IsPinned(), "created_at": s.CreatedAt, "updated_at": s.UpdatedAt})
 			}
 			writeJSON(w, map[string]any{"items": out, "total": total, "page": page, "per_page": perPage})
 		case "POST":
@@ -759,11 +776,24 @@ func cmdWeb(args []string) {
 			_ = svc.DB.Audit("you(web)", "get", name, crypto.NowUnix())
 			writeJSON(w, map[string]any{"name": name, "value": v})
 		case "POST":
-			// 回滚: {"rollback_to": N}
+			// 两种动作：回滚 {"rollback_to": N}；收藏切换 {"pin": true|false}
 			var req struct {
-				RollbackTo int `json:"rollback_to"`
+				RollbackTo int  `json:"rollback_to"`
+				Pin        *bool `json:"pin"`
 			}
-			if err := decodeJSON(r, &req); err != nil || req.RollbackTo <= 0 {
+			if err := decodeJSON(r, &req); err != nil {
+				writeErr(w, 400, "请求格式错误")
+				return
+			}
+			if req.Pin != nil {
+				if err := svc.DB.SetPinned(name, *req.Pin); err != nil {
+					writeErr(w, 500, err.Error())
+					return
+				}
+				writeJSON(w, map[string]any{"ok": true, "pinned": *req.Pin})
+				return
+			}
+			if req.RollbackTo <= 0 {
 				writeErr(w, 400, "rollback_to 不能为空")
 				return
 			}
@@ -841,4 +871,27 @@ func parsePaging(q url.Values) (page, perPage, offset int) {
 		perPage = 500
 	}
 	return page, perPage, (page - 1) * perPage
+}
+
+// pinLabel 行内收藏按钮文案。
+func pinLabel(pinned bool) string {
+	if pinned {
+		return "取消收藏"
+	}
+	return "收藏"
+}
+
+
+// groupCountsJSON 把分组计数编码为 JSON 文本（供前端建树；空组键保留）。
+// 用标准 JSON 编码：前端 textContent 取出后可直接 JSON.parse（切勿再 html.EscapeString，
+ // 否则引号会变成 &#34; 导致解析失败）。
+func groupCountsJSON(counts map[string]int) string {
+	if counts == nil {
+		counts = map[string]int{}
+	}
+	b, err := json.Marshal(counts)
+	if err != nil {
+		return "{}"
+	}
+	return string(b)
 }

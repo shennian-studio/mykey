@@ -52,6 +52,7 @@ func (d *DB) Init() error {
 			wrapped_you   BLOB NOT NULL,
 			wrapped_svc   BLOB NOT NULL,
 			version    INTEGER NOT NULL DEFAULT 1,
+			pinned     INTEGER NOT NULL DEFAULT 0,
 			created_at INTEGER NOT NULL,
 			updated_at INTEGER NOT NULL,
 			UNIQUE(group_name, name)
@@ -93,6 +94,7 @@ func (d *DB) Init() error {
 	// 旧库迁移：若 secrets 缺 group_name / version 列则补上（新库已含，忽略报错）。
 	_, _ = d.sql.Exec(`ALTER TABLE secrets ADD COLUMN group_name TEXT NOT NULL DEFAULT ''`)
 	_, _ = d.sql.Exec(`ALTER TABLE secrets ADD COLUMN version INTEGER NOT NULL DEFAULT 1`)
+	_, _ = d.sql.Exec(`ALTER TABLE secrets ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`)
 	return nil
 }
 
@@ -129,6 +131,7 @@ type Secret struct {
 	WrappedYou []byte
 	WrappedSvc []byte
 	Version    int // 当前版本号（每次修改 +1，从 1 起）
+	Pinned     int
 	CreatedAt  int64
 	UpdatedAt  int64
 }
@@ -155,9 +158,9 @@ func (d *DB) UpsertSecret(s *Secret) error {
 func (d *DB) GetSecretByGroup(group, name string) (*Secret, error) {
 	var s Secret
 	err := d.sql.QueryRow(
-		`SELECT id,name,group_name,kind,note,ciphertext,wrapped_you,wrapped_svc,version,created_at,updated_at
+		`SELECT id,name,group_name,kind,note,ciphertext,wrapped_you,wrapped_svc,version,pinned,created_at,updated_at
 		 FROM secrets WHERE group_name=? AND name=?`, group, name).
-		Scan(&s.ID, &s.Name, &s.Group, &s.Kind, &s.Note, &s.Cipher, &s.WrappedYou, &s.WrappedSvc, &s.Version, &s.CreatedAt, &s.UpdatedAt)
+		Scan(&s.ID, &s.Name, &s.Group, &s.Kind, &s.Note, &s.Cipher, &s.WrappedYou, &s.WrappedSvc, &s.Version, &s.Pinned, &s.CreatedAt, &s.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -181,7 +184,7 @@ func SplitFullName(full string) (group, name string) {
 }
 
 func (d *DB) ListSecrets() ([]Secret, error) {
-	rows, err := d.sql.Query(`SELECT id,name,group_name,kind,note,version,created_at,updated_at FROM secrets ORDER BY group_name, name`)
+	rows, err := d.sql.Query(`SELECT id,name,group_name,kind,note,version,pinned,created_at,updated_at FROM secrets ORDER BY pinned DESC, group_name, name`)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +192,7 @@ func (d *DB) ListSecrets() ([]Secret, error) {
 	var out []Secret
 	for rows.Next() {
 		var s Secret
-		if err := rows.Scan(&s.ID, &s.Name, &s.Group, &s.Kind, &s.Note, &s.Version, &s.CreatedAt, &s.UpdatedAt); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.Group, &s.Kind, &s.Note, &s.Version, &s.Pinned, &s.CreatedAt, &s.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -199,14 +202,45 @@ func (d *DB) ListSecrets() ([]Secret, error) {
 
 // ListPage 分页查询；q 非空时按 name/group/note 做大小写不敏感的子串匹配。
 // 返回本页数据、过滤后总数、以及各分组在全量过滤结果中的计数。
-func (d *DB) ListPage(q string, limit, offset int) ([]Secret, int, map[string]int, error) {
+func (d *DB) ListPage(q, sort string, limit, offset int) ([]Secret, int, map[string]int, error) {
+	return d.ListPageFiltered(q, sort, "", false, limit, offset)
+}
+
+// ListPageFiltered 在 ListPage 基础上支持分组前缀筛选与仅收藏筛选。
+func (d *DB) ListPageFiltered(q, sort, group string, pinnedOnly bool, limit, offset int) ([]Secret, int, map[string]int, error) {
 	q = strings.TrimSpace(q)
+	orderBy := "pinned DESC, group_name, name"
+	switch sort {
+	case "updated":
+		orderBy = "pinned DESC, updated_at DESC, name"
+	case "created":
+		orderBy = "pinned DESC, created_at DESC, name"
+	case "name":
+		orderBy = "pinned DESC, name"
+	}
+	var conds []string
 	where, args := "", []any{}
 	if q != "" {
 		esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(q))
 		like := "%" + esc + "%"
 		where = ` WHERE lower(name) LIKE ? ESCAPE '\' OR lower(group_name) LIKE ? ESCAPE '\' OR lower(note) LIKE ? ESCAPE '\'`
 		args = append(args, like, like, like)
+	}
+	if strings.TrimSpace(group) != "" {
+		escG := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(group)
+		conds = append(conds, `(group_name = ? OR group_name LIKE ? ESCAPE '\')`)
+		args = append(args, group, escG+"/%")
+	}
+	if pinnedOnly {
+		conds = append(conds, `pinned != 0`)
+	}
+	if len(conds) > 0 {
+		if strings.TrimSpace(q) != "" {
+			// q 已写进 where（带前导 WHERE），把新条件以 AND 追加
+			where = where + " AND " + strings.Join(conds, " AND ")
+		} else {
+			where = " WHERE " + strings.Join(conds, " AND ")
+		}
 	}
 	var total int
 	if err := d.sql.QueryRow(`SELECT COUNT(*) FROM secrets`+where, args...).Scan(&total); err != nil {
@@ -233,7 +267,7 @@ func (d *DB) ListPage(q string, limit, offset int) ([]Secret, int, map[string]in
 		}
 	}
 	args2 := append(append([]any{}, args...), limit, offset)
-	rows, err := d.sql.Query(`SELECT id,name,group_name,kind,note,version,created_at,updated_at FROM secrets`+where+` ORDER BY group_name, name LIMIT ? OFFSET ?`, args2...)
+	rows, err := d.sql.Query(`SELECT id,name,group_name,kind,note,version,pinned,created_at,updated_at FROM secrets`+where+` ORDER BY `+orderBy+` LIMIT ? OFFSET ?`, args2...)
 	if err != nil {
 		return nil, 0, nil, err
 	}
@@ -241,12 +275,26 @@ func (d *DB) ListPage(q string, limit, offset int) ([]Secret, int, map[string]in
 	var out []Secret
 	for rows.Next() {
 		var s Secret
-		if err := rows.Scan(&s.ID, &s.Name, &s.Group, &s.Kind, &s.Note, &s.Version, &s.CreatedAt, &s.UpdatedAt); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.Group, &s.Kind, &s.Note, &s.Version, &s.Pinned, &s.CreatedAt, &s.UpdatedAt); err != nil {
 			return nil, 0, nil, err
 		}
 		out = append(out, s)
 	}
 	return out, total, counts, rows.Err()
+}
+
+// IsPinned 是否已收藏。
+func (s *Secret) IsPinned() bool { return s.Pinned != 0 }
+
+// SetPinned 切换收藏状态（按全名更新 pinned 列）。
+func (d *DB) SetPinned(full string, pinned bool) error {
+	g, n := SplitFullName(full)
+	v := 0
+	if pinned {
+		v = 1
+	}
+	_, err := d.sql.Exec(`UPDATE secrets SET pinned=? WHERE group_name=? AND name=?`, v, g, n)
+	return err
 }
 
 func (d *DB) DeleteSecret(full string) (bool, error) {

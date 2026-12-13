@@ -36,12 +36,12 @@
   a{color:var(--accent)}
   ::selection{background:var(--accent);color:#fff}
 
-  /* 顶栏：一根发丝线 + 左对齐，不做悬浮 */
+  /* 顶栏：一根发丝线 + 左对齐，不做悬浮；控件统一居中对齐（圆钮不再基线飘） */
   header{border-bottom:1px solid var(--line)}
-  .bar{max-width:980px;margin:0 auto;padding:18px 24px 14px;display:flex;align-items:baseline;gap:16px}
+  .bar{max-width:980px;margin:0 auto;padding:14px 24px;display:flex;align-items:center;gap:16px;min-height:63px}
   /* 页内路由导航 */
-  .topnav{display:flex;gap:4px;align-items:baseline}
-  .topnav a{font-family:var(--mono);font-size:13px;color:var(--ink2);text-decoration:none;padding:4px 10px;border-radius:3px;border:1px solid transparent}
+  .topnav{display:flex;gap:4px;align-items:center}
+  .topnav a{font-family:var(--mono);font-size:13px;line-height:1;color:var(--ink2);text-decoration:none;padding:7px 10px;border-radius:3px;border:1px solid transparent}
   .topnav a:hover{color:var(--ink)}
   .topnav a.on{color:var(--accent);border-color:var(--line2);background:var(--paper2)}
   .wordmark{font-family:var(--serif);font-size:26px;font-weight:700;letter-spacing:-.01em;line-height:1}
@@ -65,7 +65,9 @@
   .list-section .sec-head{flex:0 0 auto}
   .list-section .toolbar{flex:0 0 auto}
   .list-section .pager{flex:0 0 auto;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
-  #secretList{flex:1 1 auto;min-height:0;overflow-y:auto;padding-right:6px;scrollbar-gutter:stable}
+  /* 存入页：表单在剩余空间垂直居中，不再贴顶留一片空白 */
+  .store-section{flex:1 1 auto;display:flex;flex-direction:column;justify-content:center;min-height:0;margin-bottom:0}
+  #secretList{flex:1 1 auto;min-height:180px;overflow-y:auto;padding-right:6px;scrollbar-gutter:stable}
   #secretList::-webkit-scrollbar{width:8px}
   #secretList::-webkit-scrollbar-thumb{background:var(--line2);border-radius:4px}
   #secretList::-webkit-scrollbar-track{background:transparent}
@@ -76,8 +78,9 @@
   .sec-head .hint{margin-left:auto;font-size:12.5px;color:var(--dim)}
 
   label{display:block;font-size:12.5px;color:var(--ink2);margin-bottom:5px}
-  input,select{width:100%;background:#fff;border:1px solid var(--line2);border-radius:3px;color:var(--ink);
-    padding:9px 11px;font:14px var(--sans);transition:border-color .12s}
+  /* 所有输入/下拉统一等高 38px、同一行高，避免高低不齐 */
+  input,select{width:100%;height:38px;line-height:1.2;background:#fff;border:1px solid var(--line2);border-radius:3px;color:var(--ink);
+    padding:0 11px;font:14px var(--sans);transition:border-color .12s}
   @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) input, :root:not([data-theme="light"]) select{background:var(--paper2)} }
   :root[data-theme="dark"] input, :root[data-theme="dark"] select{background:var(--paper2)}
   input:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
@@ -88,8 +91,8 @@
 
   .row{display:flex;gap:14px;flex-wrap:wrap}.row>*{flex:1;min-width:140px}.row .narrow{flex:0 0 auto}
 
-  .btn{appearance:none;background:transparent;border:1px solid var(--line2);border-radius:3px;color:var(--ink);
-    padding:8px 15px;font:13.5px var(--sans);cursor:pointer;transition:border-color .12s,background .12s}
+  .btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;height:38px;background:transparent;border:1px solid var(--line2);border-radius:3px;color:var(--ink);
+    padding:0 15px;font:13.5px var(--sans);line-height:1;cursor:pointer;transition:border-color .12s,background .12s;white-space:nowrap}
   .btn:hover{border-color:var(--ink)}
   .btn:disabled{opacity:.45;cursor:not-allowed}
   .btn:disabled:hover{border-color:var(--line2)}
@@ -100,19 +103,65 @@
   .btn-text.danger{color:var(--bad)}
   .btn-text.dimbtn{color:var(--ink2)}
 
-  /* 列表：账本行，不套卡片。分组头是细分割 + 计数，行间发丝线。 */
+  /* 列表：账本行，不套卡片。分组头是细分割 + 计数，行间发丝线。
+     行布局：左侧名称+徽标 | 右侧（日期/备注 与 操作按钮同一行右对齐），不再错位到第二行 */
   .group-head{display:flex;align-items:baseline;gap:10px;margin:22px 0 4px;padding-bottom:5px;border-bottom:1px solid var(--line)}
   .group-head:first-child{margin-top:0}
   .group-name{font-family:var(--mono);font-size:12.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2)}
   .group-count{font-family:var(--mono);font-size:11.5px;color:var(--dim)}
-  .secret-row{display:grid;grid-template-columns:1fr auto;gap:4px 18px;padding:11px 2px;border-bottom:1px solid var(--line);align-items:center}
+  .secret-row{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:20px;align-items:center;padding:10px 10px 10px 2px;border-bottom:1px solid var(--line)}
   .secret-row:hover{background:var(--paper2)}
+  .secret-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+  .secret-row.kbd{box-shadow:inset 0 0 0 2px var(--accent)}
+  .chip-pin{color:var(--accent);border-color:var(--accent)}
+  /* 分组树：按 / 层级逐级缩进，子级计数汇总 */
+  .tree-head{display:flex;align-items:center;gap:8px;margin:2px 0 8px}
+  .tree-toggle{appearance:none;background:transparent;border:1px solid var(--line2);border-radius:3px;color:var(--ink2);font:12px var(--mono);height:26px;padding:0 10px;cursor:pointer}
+  .tree-toggle:hover{border-color:var(--accent);color:var(--accent)}
+  .tree-head{flex:0 0 auto}
+  /* 树可收缩(min-height:0)且内部滚动；列表区保底 180px，展开树不会把列表压没 */
+  /* 分组树浮层：绝对定位下拉，不挤压下方搜索/列表高度 */
+  .tree-wrap{position:relative;flex:0 0 auto}
+  .tree-list{position:absolute;left:0;top:calc(100% + 6px);width:min(420px,90vw);max-height:min(52vh,360px);overflow-y:auto;background:var(--paper);border:1px solid var(--line2);border-radius:4px;box-shadow:0 10px 28px rgba(20,17,12,.22);z-index:40;margin:0;scrollbar-gutter:stable}
+  .tree-list::-webkit-scrollbar{width:8px}
+  .tree-list::-webkit-scrollbar-thumb{background:var(--line2);border-radius:4px}
+  .tree-list::-webkit-scrollbar-track{background:transparent}
+  .tree-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;appearance:none;background:transparent;border:none;border-bottom:1px solid var(--line);cursor:pointer;padding:7px 10px;font:13px var(--mono);color:var(--ink2)}
+  .tree-item:last-child{border-bottom:none}
+  .tree-item:hover{background:var(--paper2);color:var(--ink)}
+  .tree-item.on{background:var(--paper2);color:var(--accent)}
+  .tree-item .tn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+  .tree-item .tc{font-size:11px;color:var(--dim);flex:0 0 auto}
+  /* 右侧详情抽屉：与查看弹窗互补，展示当前条目元信息与快捷动作 */
+  .drawer-back{position:fixed;inset:0;background:rgba(20,17,12,.35);z-index:60}
+  .drawer{position:fixed;top:0;right:0;bottom:0;width:min(380px,92vw);background:var(--paper);border-left:1px solid var(--line2);z-index:61;padding:20px 20px 24px;overflow-y:auto}
+  .drawer h3{margin:0 0 4px;font-family:var(--serif);font-size:18px;word-break:break-all}
+  .drawer .kv{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .drawer .kv .k{color:var(--dim);flex:0 0 auto}
+  .drawer .kv .v{text-align:right;word-break:break-all}
+  .drawer .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+  /* 生成器与快捷键面板 */
+  .gen-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
+  .gen-row label{display:inline-flex;align-items:center;gap:6px;margin:0}
+  .gen-row select,.gen-row input{width:auto}
+  .kbd-table{width:100%;border-collapse:collapse;font-size:13px}
+  .kbd-table td{padding:7px 6px;border-bottom:1px solid var(--line)}
+  .kbd-table td:first-child{font-family:var(--mono);white-space:nowrap;color:var(--ink2);width:130px}
+  .strength{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:8px}
+  .strength>div{height:100%;transition:width .15s}
+  .checkrow{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:10px;font-size:13px;color:var(--ink2)}
+  .checkrow label{display:inline-flex;align-items:center;gap:6px;margin:0;color:var(--ink2)}
+  .checkrow input[type=checkbox]{width:auto;height:auto}
+  .secret-main{display:flex;align-items:center;gap:8px;min-width:0}
   .secret-name{font-family:var(--mono);font-weight:600;font-size:14.5px;word-break:break-all}
-  .chip{font-family:var(--mono);font-size:11px;color:var(--ink2);border:1px solid var(--line2);border-radius:2px;padding:1px 6px;margin-left:8px;vertical-align:2px;white-space:nowrap}
+  .chip{font-family:var(--mono);font-size:11px;line-height:1.4;color:var(--ink2);border:1px solid var(--line2);border-radius:2px;padding:1px 6px;white-space:nowrap;flex:0 0 auto}
   .chip-ver{color:var(--accent);border-color:var(--accent)}
-  .secret-meta{display:flex;gap:12px;align-items:baseline;font-size:12.5px;color:var(--dim);min-width:0}
-  .secret-note{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:340px}
-  .secret-actions{display:flex;gap:2px;flex-wrap:wrap;justify-content:flex-end}
+  .secret-side{display:flex;align-items:center;gap:18px;min-width:0}
+  .secret-meta{display:flex;align-items:baseline;gap:12px;font-size:12.5px;color:var(--dim);min-width:0;white-space:nowrap}
+  .secret-note{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:300px}
+  .secret-actions{display:flex;gap:2px;flex-wrap:nowrap;justify-content:flex-end;flex:0 0 auto}
+  /* 行内文本按钮等高居中，贴住右边缘同一基线 */
+  .secret-actions .btn{height:28px;padding:0 6px}
   .empty-state{padding:36px 4px;color:var(--ink2);border-bottom:1px solid var(--line)}
   .empty-state p{margin:4px 0}
 
@@ -137,15 +186,26 @@
     padding:10px 14px;font-size:13.5px;max-width:360px}
   .toast.bad{border-left-color:var(--bad)}
 
-  .pager{display:flex;align-items:center;gap:10px;margin-top:18px;flex-wrap:wrap}
-  .pager .info{font-family:var(--mono);font-size:12px;color:var(--dim)}
-  .pager select{width:auto;padding:5px 8px;font-size:13px}
+  /* 分页三列等宽：左翻页 | 中页码信息真居中 | 右每页；等高 32px，两端贴齐容器边缘 */
+  .pager{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;margin-top:18px}
+  .pager .pg-group{display:inline-flex;align-items:center;gap:8px}
+  .pager .pg-left{justify-self:start}
+  .pager .pg-right{justify-self:end}
+  .pager .pg-mid{text-align:center;min-width:0}
+  .pager .info{font-family:var(--mono);font-size:12px;color:var(--dim);white-space:nowrap}
+  .pager .btn{height:32px;padding:0 12px}
+  .pager .btn:disabled{opacity:.45}
+  .pager select{width:auto;height:32px;padding:0 8px;font-size:13px}
+  .pager label{display:inline-flex;align-items:center;gap:6px;margin:0;font-size:12.5px}
   .htmx-indicator{opacity:0;transition:opacity .15s}
   .htmx-request .htmx-indicator{opacity:1}
-  .searchbox{max-width:520px}
+  .searchbox{flex:1;min-width:220px;max-width:520px}
+  /* 工具栏：搜索左、刷新紧随其后（不再推到右边缘拉出空洞），状态文靠右 */
   .toolbar{display:flex;gap:10px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
-  .toolbar .push{margin-left:auto}
-  @media (max-width:640px){ .secret-row{grid-template-columns:1fr} .secret-actions{justify-content:flex-start} }
+  .toolbar .push{margin-left:0}
+  .toolbar .htmx-indicator{margin-left:auto}
+  .toolbar .btn{height:38px}
+  @media (max-width:640px){ .secret-row{grid-template-columns:1fr} .secret-side{justify-content:flex-start;flex-wrap:wrap} .secret-actions{justify-content:flex-start} }
   @media (max-width:640px){ main{padding:14px 14px 10px} }
 </style>
 </head>
@@ -189,7 +249,7 @@
   <template x-if="unlocked">
     <div class="app-shell">
       <!-- 存入页（页内路由 #/store） -->
-      <section x-show="route==='store'" x-cloak>
+      <section class="store-section" x-show="route==='store'" x-cloak>
         <div class="sec-head">
           <span class="sec-no">01</span>
           <h2 x-text="editing ? '修改密钥' : '存入密钥'"></h2>
@@ -217,17 +277,56 @@
             <button type="button" class="btn narrow" @click="showVal=!showVal" x-text="showVal ? '隐藏' : '显示'"></button>
             <button type="submit" class="btn btn-primary narrow" :disabled="busy || !form.name || !form.value" x-text="busy ? '保存中…' : (editing ? '更新' : '存入')"></button>
           </div>
+          <div class="gen-row">
+            <button type="button" class="btn" @click="gen.on=!gen.on" x-text="gen.on ? '收起生成器' : '生成随机值'"></button>
+            <button type="button" class="btn" @click="openKeys()" title="快捷键说明 (?)">快捷键 ?</button>
+            <span class="dim" x-show="form.value" x-text="strengthText()"></span>
+          </div>
+          <div x-show="gen.on" x-cloak>
+            <div class="checkrow">
+              <label><input type="checkbox" x-model="gen.lower"> 小写</label>
+              <label><input type="checkbox" x-model="gen.upper"> 大写</label>
+              <label><input type="checkbox" x-model="gen.digits"> 数字</label>
+              <label><input type="checkbox" x-model="gen.symbols"> 符号</label>
+              <label>长度 <input type="number" min="8" max="128" step="1" x-model.number="gen.len" style="width:72px"></label>
+            </div>
+            <div class="row" style="margin-top:10px;align-items:end">
+              <div style="flex:3"><input class="mono" x-model="gen.value" readonly placeholder="生成结果将出现在这里"></div>
+              <button type="button" class="btn narrow" @click="genValue()">生成</button>
+              <button type="button" class="btn narrow" :disabled="!gen.value" @click="useGen()">填入值框</button>
+            </div>
+          </div>
+          <div class="strength" x-show="form.value"><div :style="'width:'+strengthPct()+'%;background:'+strengthColor()"></div></div>
         </form>
 
       </section>
 
       <!-- 全部密钥页（页内路由 #/list）：头部+搜索+分页固定，只有列表体滚动 -->
       <section class="list-section" x-show="route==='list'" x-cloak>
-        <div class="sec-head"><span class="sec-no">02</span><h2>全部密钥</h2></div>
+        <div class="sec-head"><span class="sec-no">02</span><h2>全部密钥</h2><span class="hint"><button type="button" class="btn btn-text dimbtn" @click="openKeys()" title="快捷键说明 (?)">快捷键 ?</button></span></div>
+        <div class="tree-wrap" x-show="tree.length" @click.outside="treeOpen=false">
+        <div class="tree-head">
+          <button type="button" class="tree-toggle" @click="treeOpen=!treeOpen" x-text="treeOpen ? '分组 ▾' : '分组 ▸'"></button>
+          <span class="dim" x-show="groupFilter" x-text="'当前：'+groupFilter"></span>
+          <span class="dim" x-show="pinnedOnly">收藏</span>
+        </div>
+        <div class="tree-list" x-show="treeOpen">
+          <template x-for="t in tree" :key="t.path">
+            <button type="button" class="tree-item" :class="{on: groupFilter===t.path}" :style="'padding-left:'+(10+t.depth*18)+'px'" @click="setGroup(t.path)"><span class="tn" x-text="t.label"></span><span class="tc" x-text="t.count"></span></button>
+          </template>
+          <button type="button" class="tree-item" :class="{on: groupFilter===''}" @click="setGroup('')"><span class="tn">全部</span><span class="tc" x-text="total"></span></button>
+          <button type="button" class="tree-item" :class="{on: pinnedOnly}" @click="togglePinned()"><span class="tn">仅看收藏</span><span class="tc" x-text="pinnedOnly ? '开' : '关'"></span></button>
+        </div>
+        </div>
         <div class="toolbar">
           <div class="searchbox" style="flex:1;min-width:220px">
             <input x-model="query" @input="onQuery()" placeholder="按名称、分组或备注筛选…" id="searchInput">
           </div>
+          <label class="dim" style="display:inline-flex;align-items:center;gap:6px;margin:0">排序
+            <select x-model="sortBy" @change="setSort()" style="width:auto;height:38px">
+              <option value="">名称（分组）</option><option value="name">名称</option><option value="updated">最近更新</option><option value="created">最近创建</option>
+            </select>
+          </label>
           <button type="button" class="btn push" @click="refreshList()">刷新</button>
           <span class="htmx-indicator dim">加载中…</span>
         </div>
@@ -239,16 +338,20 @@
              @click="onRowClick($event)">
         </div>
         <div class="pager" x-show="total>0">
-          <button type="button" class="btn" :disabled="page<=1 || loading" @click="goPage(1)">第一页</button>
-          <button type="button" class="btn" :disabled="page<=1 || loading" @click="goPage(page-1)">上一页</button>
-          <button type="button" class="btn" :disabled="!hasNext || loading" @click="goPage(page+1)">下一页</button>
-          <button type="button" class="btn" :disabled="!hasNext || loading" @click="goPage(lastPage())">末页</button>
-          <span class="info" x-text="pagerText()"></span>
-          <label class="dim" style="display:inline">每页
-            <select x-model.number="perPage" @change="setPerPage()">
-              <option value="20">20</option><option value="50">50</option><option value="100">100</option><option value="200">200</option>
-            </select>
-          </label>
+          <span class="pg-group pg-left">
+            <button type="button" class="btn" :disabled="page<=1 || loading" @click="goPage(1)">第一页</button>
+            <button type="button" class="btn" :disabled="page<=1 || loading" @click="goPage(page-1)">上一页</button>
+            <button type="button" class="btn" :disabled="!hasNext || loading" @click="goPage(page+1)">下一页</button>
+            <button type="button" class="btn" :disabled="!hasNext || loading" @click="goPage(lastPage())">末页</button>
+          </span>
+          <span class="pg-mid"><span class="info" x-text="pagerText()"></span></span>
+          <span class="pg-group pg-right">
+            <label class="dim">每页
+              <select x-model.number="perPage" @change="setPerPage()">
+                <option value="20">20</option><option value="50">50</option><option value="100">100</option><option value="200">200</option>
+              </select>
+            </label>
+          </span>
         </div>
       </section>
     </div>
@@ -295,6 +398,56 @@
       <div class="toast" :class="{bad: t.bad}" x-text="t.text"></div>
     </template>
   </div>
+
+  <!-- 详情抽屉 -->
+  <template x-teleport="body">
+    <div x-show="drawer.open" x-cloak>
+      <div class="drawer-back" @click="closeDrawer()"></div>
+      <aside class="drawer" @keydown.escape.window="closeDrawer()">
+        <h3 x-text="drawer.title"></h3>
+        <p class="dim" x-text="drawer.sub || ''" style="margin:2px 0 10px"></p>
+        <div class="kv"><span class="k">分组</span><span class="v mono" x-text="drawer.group || '（未分组）'"></span></div>
+        <div class="kv"><span class="k">类型</span><span class="v" x-text="drawer.kind || '-'"></span></div>
+        <div class="kv"><span class="k">版本</span><span class="v" x-text="'v'+drawer.version"></span></div>
+        <div class="kv"><span class="k">收藏</span><span class="v" x-text="drawer.pinned ? '已收藏' : '未收藏'"></span></div>
+        <div class="kv"><span class="k">更新时间</span><span class="v" x-text="fmtTime(drawer.updated_at)"></span></div>
+        <div class="kv"><span class="k">备注</span><span class="v" x-text="drawer.note || '—'"></span></div>
+        <div style="margin-top:14px">
+          <label>值</label>
+          <div class="value-box" x-text="drawer.value || '（点「显示值」读取）'"></div>
+        </div>
+        <div class="acts">
+          <button type="button" class="btn" @click="drawerShow()">显示值</button>
+          <button type="button" class="btn" :disabled="!drawer.value" @click="copyText(drawer.value)">复制值</button>
+          <button type="button" class="btn" @click="drawerPin()" x-text="drawer.pinned ? '取消收藏' : '收藏'"></button>
+          <button type="button" class="btn" @click="fillForm(drawer.title)">填入表单</button>
+          <button type="button" class="btn" @click="closeDrawer(); openHist(drawer.title)">历史</button>
+          <button type="button" class="btn" @click="closeDrawer()">关闭</button>
+        </div>
+      </aside>
+    </div>
+  </template>
+
+  <!-- 快捷键面板 -->
+  <template x-teleport="body">
+    <div class="modal-back" x-show="keysOpen" x-cloak @keydown.escape.window="keysOpen=false">
+      <div class="modal" @click.outside="keysOpen=false">
+        <h3>快捷键</h3>
+        <table class="kbd-table">
+          <tr><td>/</td><td>聚焦列表搜索（不在存入页时先切到全部页）</td></tr>
+          <tr><td>1 / 2</td><td>切到存入页 / 全部页</td></tr>
+          <tr><td>j / k 或 ↓ / ↑</td><td>在列表中移动焦点行</td></tr>
+          <tr><td>Enter</td><td>打开聚焦行的详情抽屉</td></tr>
+          <tr><td>c</td><td>复制聚焦行的值</td></tr>
+          <tr><td>p</td><td>切换聚焦行收藏</td></tr>
+          <tr><td>e</td><td>填入表单编辑聚焦行</td></tr>
+          <tr><td>?</td><td>打开/关闭本面板</td></tr>
+          <tr><td>Esc</td><td>关闭弹窗/抽屉</td></tr>
+        </table>
+        <div style="margin-top:14px;text-align:right"><button type="button" class="btn" @click="keysOpen=false">关闭</button></div>
+      </div>
+    </div>
+  </template>
 </main>
 
 <script>
@@ -330,11 +483,49 @@
 })();
 </script>
 <script>
+/* 键盘快捷键：独立于 Alpine 生命周期绑定，事件时再取组件数据（避免 init 时序竞态导致监听丢失/双绑） */
+(function(){
+  function data(){
+    try{ const el=document.querySelector('[x-data]'); return (el && window.Alpine) ? Alpine.$data(el) : null; }catch(e){ return null; }
+  }
+  document.addEventListener('keydown', function(e){
+    const d = data(); if(!d) return;
+    const tag = document.activeElement ? document.activeElement.tagName : '';
+    const inField = /INPUT|TEXTAREA|SELECT/.test(tag);
+    if(inField){
+      if(e.key==='Escape' && document.activeElement.blur) document.activeElement.blur();
+      return;
+    }
+    if(e.key==='?' || (e.shiftKey && e.key==='/')){ e.preventDefault(); if(d.unlocked) d.keysOpen=!d.keysOpen; return; }
+    if(e.key==='/'){
+      e.preventDefault();
+      if(d.route!=='list') d.navigate('list');
+      if(d.$nextTick) d.$nextTick(()=>{ const el=document.getElementById('searchInput'); if(el) el.focus(); });
+      return;
+    }
+    if(!d.unlocked) return;
+    if(e.key==='1'){ d.navigate('store'); return; }
+    if(e.key==='2'){ d.navigate('list'); return; }
+    if(d.route!=='list') return;
+    if(e.key==='j'||e.key==='ArrowDown'){ e.preventDefault(); d.moveKbd(1); }
+    else if(e.key==='k'||e.key==='ArrowUp'){ e.preventDefault(); d.moveKbd(-1); }
+    else if(e.key==='Enter'){ const f=d.kbdRow(); if(f) d.openDrawer(f.dataset.full); }
+    else if(e.key==='c'){ const f=d.kbdRow(); if(f) d.copyRowVal(f.dataset.full); }
+    else if(e.key==='p'){ const f=d.kbdRow(); if(f) d.togglePin(f.dataset.full); }
+    else if(e.key==='e'){ const f=d.kbdRow(); if(f) d.fillForm(f.dataset.full); }
+  });
+})();
+</script>
+<script>
 function mykeyApp(){
   return {
     initialized:false, unlocked:false, busy:false, errText:'',
     password:'', query:'', showVal:false, editing:false, route:'store',
     page:1, perPage:50, total:0, loading:false, _searchTimer:null, _routeInit:false,
+    sortBy:'', groupFilter:'', pinnedOnly:false, tree:[], treeOpen:false, pinnedMap:{},
+    drawer:{open:false,title:'',sub:'',group:'',kind:'',version:0,pinned:false,note:'',updated_at:0,value:''},
+    keysOpen:false, kbdIdx:-1,
+    gen:{on:false, lower:true, upper:true, digits:true, symbols:true, len:24, value:''},
     form:{name:'',group:'',kind:'api_key',note:'',value:''},
     modal:{
       view:{open:false,title:'',value:''},
@@ -347,13 +538,6 @@ function mykeyApp(){
       this.setStatus(d);
       this.bindRouter();
       if(this.unlocked){ this.applyRoute(this.parseHash(), false); }
-      document.addEventListener('keydown', e=>{
-        if(e.key==='/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){
-          e.preventDefault();
-          if(this.route!=='list'){ this.navigate('list'); }
-          this.$nextTick(()=>{ const el=document.getElementById('searchInput'); if(el) el.focus(); });
-        }
-      });
       // 搜索已走服务端 ?q=，列表片段到达后只需同步分页元信息。
       document.body.addEventListener('htmx:afterSwap', (e)=>{ if(e.detail && e.detail.target && e.detail.target.id==='secretList') this.syncPagerFromDom(); });
     },
@@ -387,7 +571,7 @@ function mykeyApp(){
       return {route: h.startsWith('list')?'list':(h.startsWith('store')?'store':route),
               page: isNaN(page)||page<1?1:page,
               perPage: isNaN(perPage)||perPage<1?50:perPage,
-              q: p.get('q')||''};
+              q: p.get('q')||'', sort: p.get('sort')||'', group: p.get('group')||'', pinned: p.get('pinned')==='1'};
     },
     buildHash(route){
       if(route==='list'){
@@ -395,6 +579,9 @@ function mykeyApp(){
         if(this.page>1) p.set('page',String(this.page));
         if(this.perPage!==50) p.set('per_page',String(this.perPage));
         const q=(this.query||'').trim(); if(q) p.set('q',q);
+        if(this.sortBy) p.set('sort',this.sortBy);
+        if(this.groupFilter) p.set('group',this.groupFilter);
+        if(this.pinnedOnly) p.set('pinned','1');
         const qs=p.toString();
         return '#/list'+(qs?'?'+qs:'');
       }
@@ -415,7 +602,7 @@ function mykeyApp(){
     },
     navigate(route){
       const target=this.buildHash(route);
-      if(location.hash===target){ this.applyRoute({route, page:this.page, perPage:this.perPage, q:this.query}, false); return; }
+      if(location.hash===target){ this.applyRoute({route, page:this.page, perPage:this.perPage, q:this.query, sort:this.sortBy, group:this.groupFilter, pinned:this.pinnedOnly}, false); return; }
       location.hash=target;
     },
     applyRoute(r, push){
@@ -423,6 +610,7 @@ function mykeyApp(){
       if(r.route==='list'){
         this.page=r.page||1; this.perPage=r.perPage||50;
         if(typeof r.q==='string') this.query=r.q;
+        this.sortBy=r.sort||''; this.groupFilter=r.group||''; this.pinnedOnly=!!r.pinned;
         this.syncNav();
         this.page= this.page<1?1:this.page;
         const el=document.getElementById('secretList'); if(el) el.scrollTop=0;
@@ -453,9 +641,9 @@ function mykeyApp(){
       // 直接用 htmx.ajax 拉片段并替换 #secretList，携带当前 q/page/per_page，避免依赖 trigger 序列化。
       const el = document.getElementById('secretList'); if(!el || !window.htmx) return;
       if(this.route!=='list') return;
-      const params = new URLSearchParams({q:(this.query||'').trim(), page:String(this.page), per_page:String(this.perPage)});
+      const params = new URLSearchParams({q:(this.query||'').trim(), group:this.groupFilter||'', pinned:this.pinnedOnly?'1':'', sort:this.sortBy||'', page:String(this.page), per_page:String(this.perPage)});
       this.loading = true;
-      const done = ()=>{ this.loading=false; this.syncPagerFromDom(); };
+      const done = ()=>{ this.loading=false; this.syncPagerFromDom(); this.applyListClientFilter(); this.markKbd(); };
       try{
         const p = htmx.ajax('GET', '/partials/secrets?'+params.toString(), {target:'#secretList', swap:'innerHTML'});
         if(p && p.then){ p.then(done).catch(done); } else { setTimeout(done, 300); }
@@ -471,7 +659,50 @@ function mykeyApp(){
       if(!isNaN(t)) this.total = t;
       if(!isNaN(pg)) this.page = pg;
       if(!isNaN(pp) && pp>0) this.perPage = pp;
+      // 分组计数在片段里以 x-tree-json 形式带回；无则保持旧树
+      const tj=document.getElementById('tree-meta');
+      if(tj && tj.textContent){
+        try{ const counts=JSON.parse(tj.textContent); this.buildTree(counts); }catch(e){}
+      }
+      // pinned 全名集合（片段含 data-pin）在 sync 时记录，供抽屉/切换判断
+      const pm={};
+      document.querySelectorAll('.secret-row[data-full]').forEach(r=>{ pm[r.dataset.full]= r.querySelector('.chip-pin') ? true : (this.pinnedMap[r.dataset.full]||false); });
+      this.pinnedMap=Object.assign({}, this.pinnedMap, pm);
     },
+    buildTree(counts){
+      const keys=Object.keys(counts||{}).sort();
+      const prefixes=new Set();
+      keys.forEach(g=>{ if(!g) return; const parts=g.split('/'); for(let i=1;i<=parts.length;i++) prefixes.add(parts.slice(0,i).join('/')); });
+      const list=[];
+      [...prefixes].sort().forEach(path=>{
+        let c=0; keys.forEach(g=>{ if(g===path || g.startsWith(path+'/')) c+=(counts[g]||0); });
+        const segs=path.split('/'); const depth=segs.length-1;
+        list.push({path, label: segs[segs.length-1], depth, count:c});
+      });
+      this.tree=list;
+    },
+    applyListClientFilter(){
+      // 收藏筛选在服务端做；这里仅处理分组前缀的即时隐藏（服务端 group 精确匹配时兜底）
+      if(!this.groupFilter) return;
+      const want=this.groupFilter;
+      document.querySelectorAll('.secret-row[data-full]').forEach(row=>{
+        const full=row.dataset.full||'';
+        const gi=full.lastIndexOf('/'); const g=gi>=0?full.slice(0,gi):'';
+        const hit=(g===want || g.startsWith(want+'/'));
+        row.style.display=hit?'':'none';
+      });
+    },
+    setGroup(g){
+      this.treeOpen=false;
+      this.groupFilter=g||'';
+      this.page=1; this.loadPage(); this.replaceHash();
+    },
+    togglePinned(){
+      this.treeOpen=false;
+      this.pinnedOnly=!this.pinnedOnly;
+      this.page=1; this.loadPage(); this.replaceHash();
+    },
+    setSort(){ this.page=1; this.loadPage(); this.replaceHash(); },
     get hasNext(){ return this.page*this.perPage < this.total; },
     lastPage(){ const n = Math.max(1, Math.ceil(this.total/Math.max(1,this.perPage))); return n; },
     pagerText(){
@@ -559,7 +790,123 @@ function mykeyApp(){
       if(act==='view') this.openView(full);
       else if(act==='hist') this.openHist(full);
       else if(act==='fill') this.fillForm(full);
+      else if(act==='pin') this.togglePin(full);
       else if(act==='del') this.del(full);
+    },
+    async togglePin(full){
+      const cur = !!this.pinnedMap[full];
+      try{
+        const r = await fetch('/api/secrets/'+encodeURIComponent(full),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:!cur})});
+        const d = await r.json().catch(()=>({}));
+        if(!r.ok){ this.toast(d.error||'收藏切换失败', true); return; }
+        this.pinnedMap[full]=!!d.pinned;
+        this.toast(d.pinned?'已收藏 '+full:'已取消收藏 '+full);
+        this.loadPage();
+      }catch(e){ this.toast(e.message, true); }
+    },
+    /* ---- 详情抽屉 ---- */
+    async openDrawer(full){
+      const row=document.querySelector('.secret-row[data-full="'+CSS.escape(full)+'"]');
+      let kind='', note='', ver=0, upd=0;
+      if(row){
+        const chips=row.querySelectorAll('.chip');
+        kind=chips[0]?chips[0].textContent.trim():'';
+        const vm=row.querySelector('.chip-ver'); ver=vm?parseInt((vm.textContent||'').replace(/^v/,''),10)||0:0;
+        const nt=row.querySelector('.secret-note'); note=nt?nt.textContent.trim():'';
+        const dim=row.querySelector('.secret-meta .dim'); upd=0; // 时间文本只展示原文，抽屉里用 note 行兜底
+        this._drawerTimeText = dim?dim.textContent.trim():'';
+      }
+      const gi=full.lastIndexOf('/'); const grp=gi>=0?full.slice(0,gi):''; const nm=gi>=0?full.slice(gi+1):full;
+      this.drawer={open:true,title:full,sub:nm,group:grp,kind,version:ver,pinned:!!this.pinnedMap[full],note,updated_at:upd,value:''};
+      try{
+        const r = await fetch('/api/secrets/'+encodeURIComponent(full));
+        const d = await r.json().catch(()=>({}));
+        if(r.ok && this.drawer.title===full){ this.drawer.value=d.value||''; }
+      }catch(e){}
+    },
+    closeDrawer(){ this.drawer.open=false; },
+    async drawerShow(){
+      if(this.drawer.value) return;
+      const full=this.drawer.title; if(!full) return;
+      try{
+        const r = await fetch('/api/secrets/'+encodeURIComponent(full));
+        const d = await r.json().catch(()=>({}));
+        if(r.ok) this.drawer.value=d.value||'';
+        else this.toast(d.error||'读取失败', true);
+      }catch(e){ this.toast(e.message, true); }
+    },
+    async drawerPin(){
+      const full=this.drawer.title; if(!full) return;
+      await this.togglePin(full);
+      this.drawer.pinned=!!this.pinnedMap[full];
+    },
+    /* ---- 键盘导航 ---- */
+    kbdRows(){ return [...document.querySelectorAll('.secret-row[data-full]')].filter(r=>r.style.display!=='none'); },
+    kbdRow(){ const rows=this.kbdRows(); if(!rows.length) return null; const i=Math.max(0,Math.min(this.kbdIdx,rows.length-1)); return rows[i]; },
+    markKbd(){
+      const rows=this.kbdRows();
+      rows.forEach((r,i)=>r.classList.toggle('kbd', i===this.kbdIdx));
+      const cur=rows[this.kbdIdx];
+      if(cur) cur.scrollIntoView({block:'nearest'});
+    },
+    moveKbd(d){
+      const rows=this.kbdRows(); if(!rows.length) return;
+      if(this.kbdIdx<0) this.kbdIdx=0;
+      else this.kbdIdx=Math.max(0,Math.min(rows.length-1, this.kbdIdx+d));
+      this.markKbd();
+    },
+    async copyRowVal(full){
+      try{
+        const r = await fetch('/api/secrets/'+encodeURIComponent(full));
+        const d = await r.json().catch(()=>({}));
+        if(!r.ok){ this.toast(d.error||'读取失败', true); return; }
+        this.copyText(d.value||'');
+      }catch(e){ this.toast(e.message, true); }
+    },
+    openKeys(){ this.keysOpen=true; },
+    /* ---- 生成器与强度 ---- */
+    genValue(){
+      const sets=[];
+      if(this.gen.lower) sets.push('abcdefghijkmnopqrstuvwxyz');
+      if(this.gen.upper) sets.push('ABCDEFGHJKLMNPQRSTUVWXYZ');
+      if(this.gen.digits) sets.push('23456789');
+      if(this.gen.symbols) sets.push('!@#$%^&*()-_=+[]{}<>?/');
+      if(!sets.length){ this.toast('至少选一种字符集', true); return; }
+      const pool=sets.join('');
+      let len=Math.max(8,Math.min(128, this.gen.len||24));
+      const pick=(arr)=>arr[Math.floor(Math.random()*arr.length)];
+      let out='';
+      // 每种已选字符集至少放一个
+      sets.forEach(s=>{ out+=pick(s); });
+      while(out.length<len) out+=pick(pool);
+      // 打散
+      out=out.split('').sort(()=>Math.random()-0.5).join('');
+      this.gen.value=out.slice(0,len);
+    },
+    useGen(){
+      if(!this.gen.value) return;
+      this.form.value=this.gen.value;
+      this.showVal=true;
+      this.toast('已填入值框，确认后点存入');
+    },
+    strengthScore(v){
+      if(!v) return 0;
+      let s=0;
+      if(v.length>=12) s+=25; else if(v.length>=8) s+=15;
+      if(/a-z/.test(v) && /[A-Z]/.test(v)) s+=20;
+      if(/[0-9]/.test(v)) s+=20;
+      if(/[^A-Za-z0-9]/.test(v)) s+=20;
+      if(v.length>=20) s+=15;
+      return Math.min(100,s);
+    },
+    strengthPct(){ return this.strengthScore(this.form.value||''); },
+    strengthColor(){ const p=this.strengthPct(); return p<40?'var(--bad)':(p<70?'#C08A2D':'var(--ok)'); },
+    strengthText(){
+      const p=this.strengthPct();
+      if(!this.form.value) return '';
+      if(p<40) return '强度：弱';
+      if(p<70) return '强度：中';
+      return '强度：强';
     },
     closeModal(which){ this.modal[which].open=false; },
     async copyText(text){
