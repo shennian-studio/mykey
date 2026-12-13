@@ -85,12 +85,7 @@
   .list-main .pager{flex:0 0 auto}
   /* 收藏页无边栏，标题区分 */
   .fav-empty{padding:40px 4px;color:var(--ink2)}
-  @media (max-width:760px){
-    .list-layout{grid-template-columns:1fr;gap:12px}
-    .list-layout.side-collapsed{grid-template-columns:1fr}
-    .side-panel{border-right:none;padding-right:0;max-height:180px}
-    .side-collapsed .side-panel{max-height:none}
-  }
+
   .list-section .sec-head{flex:0 0 auto}
   .list-section .toolbar{flex:0 0 auto}
   .list-section .pager{flex:0 0 auto;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
@@ -252,8 +247,69 @@
   .toolbar .push{margin-left:0}
   .toolbar .htmx-indicator{margin-left:auto}
   .toolbar .btn{height:38px}
-  @media (max-width:640px){ .secret-row{grid-template-columns:minmax(0,1fr) 32px} .secret-side{grid-column:1 / -1;order:3} .secret-actions{grid-column:2;grid-row:1} }
-  @media (max-width:640px){ main{padding:14px 14px 10px} }
+
+
+  /* ===== 移动端适配 ===== */
+  /* 平板（≤900）：边栏变窄，工具栏允许换行 */
+  @media (max-width:900px){
+    .list-layout{grid-template-columns:168px minmax(0,1fr);gap:16px}
+    .list-layout.side-collapsed{grid-template-columns:40px minmax(0,1fr)}
+  }
+  /* 手机（≤640）：顶栏两行、边栏横向、行上下结构、分页上下两行 */
+  @media (max-width:640px){
+    .bar{flex-wrap:wrap;padding:10px 14px 8px;min-height:0;row-gap:6px}
+    .wordmark{font-size:22px}
+    .topnav{order:3;width:100%;justify-content:flex-start}
+    .topnav a{padding:8px 12px}
+    .status{margin-left:auto}
+    main{padding:12px 12px 10px}
+    /* 边栏：手机默认横向 chips（收起态则只剩一行开关） */
+    .list-layout{grid-template-columns:1fr !important;gap:10px}
+    .side-panel{border-right:none;padding-right:0;max-height:none;overflow:visible}
+    .side-collapsed .side-panel{padding-right:0}
+    .side-collapsed .side-rail-label{display:none}
+    .side-collapsed .side-tree{display:none !important}
+    .side-toggle-row{justify-content:flex-start;padding:0 0 4px}
+    .side-tree{display:flex;flex-wrap:wrap;gap:6px;max-height:132px;overflow-y:auto;padding-bottom:2px}
+    .tree-item{width:auto;border:1px solid var(--line2);border-radius:999px;padding:7px 12px !important;min-height:36px}
+    .tree-item .tc{margin-left:2px}
+    .side-all{border-bottom:1px solid var(--line2)}
+    /* 工具栏：搜索占满整行，其余控件紧凑排列 */
+    .toolbar{gap:8px}
+    .searchbox{flex:1 1 100%;max-width:none}
+    .toolbar select{height:42px}
+    .toolbar .btn{height:42px}
+    /* 秘密行：上下两层，操作在右上固定位 */
+    .secret-row{grid-template-columns:minmax(0,1fr) 40px;grid-template-rows:auto auto;column-gap:10px;padding:12px 2px}
+    .secret-main{grid-column:1;grid-row:1}
+    .secret-side{grid-column:1 / -1;grid-row:2;justify-content:space-between}
+    .secret-actions{grid-column:2;grid-row:1}
+    .row-menu-btn{width:40px;height:40px;font-size:19px}
+    .hist-link{padding:8px 6px;font-size:13px}
+    .secret-note{max-width:180px}
+    /* 分页：上下两行居中，不再三列挤 */
+    .pager{display:flex;flex-direction:column;align-items:center;gap:8px}
+    .pager .pg-mid{order:-1}
+    .pager .btn{height:40px;padding:0 14px}
+    .pager select{height:40px}
+    .jump-input{height:40px}
+    /* 表单与弹窗在小屏满宽 */
+    .row>*{min-width:0;flex-basis:100%}
+    .row .narrow{flex:0 0 auto}
+    .modal-back{padding:12px 10px 10px;align-items:flex-start}
+    .modal{max-height:calc(100dvh - 40px)}
+    .drawer{width:100vw}
+    .sec-head h2{font-size:17px}
+    /* 抽屉操作按钮加大触控区 */
+    .drawer .acts .btn{height:44px}
+    .row-menu button{padding:11px 12px}
+  }
+  /* 超小屏（≤400）：再收紧字号与间距 */
+  @media (max-width:400px){
+    .wordmark{font-size:20px}
+    .secret-name{font-size:13.5px}
+    .topnav a{padding:7px 9px;font-size:12px}
+  }
 </style>
 </head>
 <body>
@@ -675,7 +731,7 @@ function mykeyApp(){
     },
     toasts:[], _toastId:0,
     async init(){
-      try{ const so=localStorage.getItem('mykey-sideOpen'); if(so==='1') this.sideOpen=true; else if(so==='0') this.sideOpen=false; }catch(e){}
+      try{ const so=localStorage.getItem('mykey-sideOpen'); if(so==='1') this.sideOpen=true; else if(so==='0') this.sideOpen=false; else if(window.innerWidth<=640) this.sideOpen=false; }catch(e){}
       this.$watch('sideOpen', v=>{ try{ localStorage.setItem('mykey-sideOpen', v?'1':'0'); }catch(e){} });
       const r = await fetch('/api/status'); const d = await r.json().catch(()=>({}));
       this.initialized = !!d.initialized; this.unlocked = !!d.unlocked;
