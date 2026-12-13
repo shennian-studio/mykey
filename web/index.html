@@ -200,6 +200,14 @@
   .htmx-indicator{opacity:0;transition:opacity .15s}
   .htmx-request .htmx-indicator{opacity:1}
   .searchbox{flex:1;min-width:220px;max-width:520px}
+  .searchbox input{padding-right:34px}
+  .search-clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:24px;height:24px;border-radius:50%;border:1px solid var(--line2);background:var(--paper);color:var(--ink2);cursor:pointer;font-size:15px;line-height:1;padding:0}
+  .search-clear:hover{border-color:var(--accent);color:var(--accent)}
+  .fav-toggle.on{border-color:var(--accent);color:var(--accent);background:var(--paper2)}
+  .flt-tag{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:12px;color:var(--accent);border:1px solid var(--accent);border-radius:2px;padding:3px 4px 3px 8px}
+  .flt-x{appearance:none;border:none;background:transparent;color:var(--accent);cursor:pointer;font-size:14px;line-height:1;padding:0 2px}
+  .jump-wrap{display:inline-flex;align-items:center;gap:5px;margin-left:14px;vertical-align:middle}
+  .jump-input{width:58px;height:32px;text-align:center;padding:0 4px}
   /* 工具栏：搜索左、刷新紧随其后（不再推到右边缘拉出空洞），状态文靠右 */
   .toolbar{display:flex;gap:10px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
   .toolbar .push{margin-left:0}
@@ -319,9 +327,12 @@
         </div>
         </div>
         <div class="toolbar">
-          <div class="searchbox" style="flex:1;min-width:220px">
-            <input x-model="query" @input="onQuery()" placeholder="按名称、分组或备注筛选…" id="searchInput">
+          <div class="searchbox" style="flex:1;min-width:220px;position:relative">
+            <input id="searchInput" :value="query" @input="onQuery($event)" @compositionstart="composing=true" @compositionend="onCompEnd($event)" @keydown.enter="onQueryEnter($event)" placeholder="按名称、分组或备注筛选…" autocomplete="off">
+            <button type="button" class="search-clear" x-show="query" @click="clearQuery()" title="清除搜索">×</button>
           </div>
+          <button type="button" class="btn fav-toggle" :class="{on: pinnedOnly}" @click="togglePinned()" x-text="pinnedOnly ? '★ 只看收藏' : '☆ 收藏'"></button>
+          <span class="flt-tag" x-show="groupFilter"><span x-text="groupFilter"></span><button type="button" class="flt-x" @click="setGroup('')" title="清除分组筛选">×</button></span>
           <label class="dim" style="display:inline-flex;align-items:center;gap:6px;margin:0">排序
             <select x-model="sortBy" @change="setSort()" style="width:auto;height:38px">
               <option value="">名称（分组）</option><option value="name">名称</option><option value="updated">最近更新</option><option value="created">最近创建</option>
@@ -344,7 +355,9 @@
             <button type="button" class="btn" :disabled="!hasNext || loading" @click="goPage(page+1)">下一页</button>
             <button type="button" class="btn" :disabled="!hasNext || loading" @click="goPage(lastPage())">末页</button>
           </span>
-          <span class="pg-mid"><span class="info" x-text="pagerText()"></span></span>
+          <span class="pg-mid"><span class="info" x-text="pagerText()"></span>
+            <span class="jump-wrap"><label class="dim" style="margin:0">跳到</label><input type="number" min="1" class="jump-input" :placeholder="page" @keydown.enter="jumpTo($event)" :disabled="loading"><span class="dim">页</span></span>
+          </span>
           <span class="pg-group pg-right">
             <label class="dim">每页
               <select x-model.number="perPage" @change="setPerPage()">
@@ -522,7 +535,7 @@ function mykeyApp(){
     initialized:false, unlocked:false, busy:false, errText:'',
     password:'', query:'', showVal:false, editing:false, route:'store',
     page:1, perPage:50, total:0, loading:false, _searchTimer:null, _routeInit:false,
-    sortBy:'', groupFilter:'', pinnedOnly:false, tree:[], treeOpen:false, pinnedMap:{},
+    sortBy:'', groupFilter:'', pinnedOnly:false, tree:[], treeOpen:false, pinnedMap:{}, composing:false,
     drawer:{open:false,title:'',sub:'',group:'',kind:'',version:0,pinned:false,note:'',updated_at:0,value:''},
     keysOpen:false, kbdIdx:-1,
     gen:{on:false, lower:true, upper:true, digits:true, symbols:true, len:24, value:''},
@@ -649,9 +662,34 @@ function mykeyApp(){
         if(p && p.then){ p.then(done).catch(done); } else { setTimeout(done, 300); }
       }catch(e){ this.loading=false; }
     },
-    onQuery(){
+    onQuery(e){
+      // 直接以事件目标为准经手值；IME 组合期不查，避免顶掉候选词
+      const v = e && e.target ? e.target.value : this.query;
+      this.query = v;
+      if(this.composing) return;
       if(this._searchTimer) clearTimeout(this._searchTimer);
       this._searchTimer = setTimeout(()=>{ this.page=1; this.loadPage(); this.replaceHash(); }, 250);
+    },
+    onCompEnd(e){
+      this.composing=false;
+      this.onQuery(e);
+    },
+    onQueryEnter(e){
+      if(this._searchTimer) clearTimeout(this._searchTimer);
+      this.query = e && e.target ? e.target.value : this.query;
+      this.page=1; this.loadPage(); this.replaceHash();
+    },
+    clearQuery(){
+      this.query='';
+      this.page=1; this.loadPage(); this.replaceHash();
+      this.$nextTick(()=>{ const el=document.getElementById('searchInput'); if(el) el.focus(); });
+    },
+    jumpTo(e){
+      const raw = e && e.target ? e.target.value : '';
+      const n = parseInt(raw, 10);
+      if(isNaN(n)) return;
+      e.target.value='';
+      this.goPage(n);
     },
     syncPagerFromDom(){
       const m = document.getElementById('pg-meta'); if(!m) return;
