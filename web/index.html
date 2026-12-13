@@ -419,7 +419,7 @@
             </label>
           </span>
         </div>
-        <div class="fav-empty" x-show="favTotal===0 && !favLoading"><p>还没有收藏，去「全部」页点某行的「收藏」。</p></div>
+        <div class="fav-empty" x-show="favLoaded && favTotal===0"><p>还没有收藏，去「全部」页点某行的「收藏」。</p></div>
       </section>
     </div>
   </template>
@@ -590,7 +590,7 @@ function mykeyApp(){
     password:'', query:'', showVal:false, editing:false, route:'store',
     page:1, perPage:50, total:0, loading:false, _searchTimer:null, _routeInit:false,
     sortBy:'', groupFilter:'', pinnedOnly:false, tree:[], treeOpen:false, pinnedMap:{}, composing:false,
-    favQuery:'', favSortBy:'', favPage:1, favPerPage:50, favTotal:0, favLoading:false, favComposing:false, _favTimer:null,
+    favQuery:'', favSortBy:'', favPage:1, favPerPage:50, favTotal:0, favLoading:false, favComposing:false, favLoaded:false, _favTimer:null,
     drawer:{open:false,title:'',sub:'',group:'',kind:'',version:0,pinned:false,note:'',updated_at:0,value:''},
     keysOpen:false, kbdIdx:-1,
     gen:{on:false, lower:true, upper:true, digits:true, symbols:true, len:24, value:''},
@@ -749,7 +749,7 @@ function mykeyApp(){
       if(this.route!=='fav') return;
       const params = new URLSearchParams({q:(this.favQuery||'').trim(), group:'', pinned:'1', sort:this.favSortBy||'', page:String(this.favPage), per_page:String(this.favPerPage)});
       this.favLoading = true;
-      const done = ()=>{ this.favLoading=false; this.syncFavFromDom(); this.markKbd(); };
+      const done = ()=>{ this.favLoading=false; this.favLoaded=true; this.syncFavFromDom(); this.markKbd(); };
       try{
         const pr = htmx.ajax('GET', '/partials/secrets?'+params.toString(), {target:'#favList', swap:'innerHTML'});
         if(pr && pr.then){ pr.then(done).catch(done); } else { setTimeout(done, 300); }
