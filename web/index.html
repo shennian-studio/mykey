@@ -39,6 +39,11 @@
   /* 顶栏：一根发丝线 + 左对齐，不做悬浮 */
   header{border-bottom:1px solid var(--line)}
   .bar{max-width:980px;margin:0 auto;padding:18px 24px 14px;display:flex;align-items:baseline;gap:16px}
+  /* 页内路由导航 */
+  .topnav{display:flex;gap:4px;align-items:baseline}
+  .topnav a{font-family:var(--mono);font-size:13px;color:var(--ink2);text-decoration:none;padding:4px 10px;border-radius:3px;border:1px solid transparent}
+  .topnav a:hover{color:var(--ink)}
+  .topnav a.on{color:var(--accent);border-color:var(--line2);background:var(--paper2)}
   .wordmark{font-family:var(--serif);font-size:26px;font-weight:700;letter-spacing:-.01em;line-height:1}
   .wordmark .k{color:var(--accent)}
   .status{margin-left:auto;font-size:13px;color:var(--ink2);display:flex;align-items:center;gap:7px;white-space:nowrap}
@@ -148,6 +153,10 @@
 <header>
   <div class="bar">
     <div class="wordmark">My<span class="k">Key</span></div>
+    <nav class="topnav" id="topnav" hidden>
+      <a href="#/store" id="navStore">01 存入</a>
+      <a href="#/list" id="navList">02 全部</a>
+    </nav>
     <span class="status"><button type="button" id="themeBtn" class="theme-btn" aria-label="切换黑白" title="切换黑白"></button><span id="statusDot" class="dot"></span><span id="statusTxt">…</span></span>
   </div>
 </header>
@@ -179,8 +188,8 @@
 
   <template x-if="unlocked">
     <div class="app-shell">
-      <!-- 新增 / 编辑 -->
-      <section>
+      <!-- 存入页（页内路由 #/store） -->
+      <section x-show="route==='store'" x-cloak>
         <div class="sec-head">
           <span class="sec-no">01</span>
           <h2 x-text="editing ? '修改密钥' : '存入密钥'"></h2>
@@ -212,8 +221,8 @@
 
       </section>
 
-      <!-- 列表 -->
-      <section class="list-section">
+      <!-- 全部密钥页（页内路由 #/list）：头部+搜索+分页固定，只有列表体滚动 -->
+      <section class="list-section" x-show="route==='list'" x-cloak>
         <div class="sec-head"><span class="sec-no">02</span><h2>全部密钥</h2></div>
         <div class="toolbar">
           <div class="searchbox" style="flex:1;min-width:220px">
@@ -324,8 +333,8 @@
 function mykeyApp(){
   return {
     initialized:false, unlocked:false, busy:false, errText:'',
-    password:'', query:'', showVal:false, editing:false,
-    page:1, perPage:50, total:0, loading:false, _searchTimer:null,
+    password:'', query:'', showVal:false, editing:false, route:'store',
+    page:1, perPage:50, total:0, loading:false, _searchTimer:null, _routeInit:false,
     form:{name:'',group:'',kind:'api_key',note:'',value:''},
     modal:{
       view:{open:false,title:'',value:''},
@@ -336,10 +345,13 @@ function mykeyApp(){
       const r = await fetch('/api/status'); const d = await r.json().catch(()=>({}));
       this.initialized = !!d.initialized; this.unlocked = !!d.unlocked;
       this.setStatus(d);
-      if(this.unlocked){ this.$nextTick(()=>this.refreshList()); }
+      this.bindRouter();
+      if(this.unlocked){ this.applyRoute(this.parseHash(), false); }
       document.addEventListener('keydown', e=>{
         if(e.key==='/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){
-          e.preventDefault(); const el=document.getElementById('searchInput'); if(el) el.focus();
+          e.preventDefault();
+          if(this.route!=='list'){ this.navigate('list'); }
+          this.$nextTick(()=>{ const el=document.getElementById('searchInput'); if(el) el.focus(); });
         }
       });
       // 搜索已走服务端 ?q=，列表片段到达后只需同步分页元信息。
@@ -360,20 +372,87 @@ function mykeyApp(){
         if(!r.ok){ this.errText = d.error || '解锁失败'; return; }
         this.password=''; this.unlocked=true; this.setStatus({initialized:true,unlocked:true});
         this.toast('已解锁');
-        this.$nextTick(()=>{ this.refreshList(); const el=document.getElementById('searchInput'); if(el) el.focus(); });
+        this.$nextTick(()=>{ this.applyRoute(this.parseHash(), false); if(location.hash.indexOf('/list')<0){ location.replace('#/list'); } });
       }catch(e){ this.errText='网络错误：'+e.message; }
       finally{ this.busy=false; }
+    },
+    /* ---- 页内 hash 路由：#/store 与 #/list，列表状态(page/per_page/q)一并入哈希 ---- */
+    parseHash(){
+      const h=(location.hash||'').replace(/^#\/?/,'');
+      const [path,qs]=(h||'store').split('?');
+      const p=new URLSearchParams(qs||'');
+      const route=(path==='list'||path==='')?'list':(path==='store'?'store':'store');
+      const page=parseInt(p.get('page')||'1',10);
+      const perPage=parseInt(p.get('per_page')||'50',10);
+      return {route: h.startsWith('list')?'list':(h.startsWith('store')?'store':route),
+              page: isNaN(page)||page<1?1:page,
+              perPage: isNaN(perPage)||perPage<1?50:perPage,
+              q: p.get('q')||''};
+    },
+    buildHash(route){
+      if(route==='list'){
+        const p=new URLSearchParams();
+        if(this.page>1) p.set('page',String(this.page));
+        if(this.perPage!==50) p.set('per_page',String(this.perPage));
+        const q=(this.query||'').trim(); if(q) p.set('q',q);
+        const qs=p.toString();
+        return '#/list'+(qs?'?'+qs:'');
+      }
+      return '#/store';
+    },
+    syncNav(){
+      const nav=document.getElementById('topnav');
+      if(nav) nav.hidden=!this.unlocked;
+      const aS=document.getElementById('navStore'), aL=document.getElementById('navList');
+      if(aS) aS.classList.toggle('on', this.route==='store');
+      if(aL) aL.classList.toggle('on', this.route==='list');
+    },
+    bindRouter(){
+      window.addEventListener('hashchange', ()=>{
+        if(!this.unlocked) return;
+        this.applyRoute(this.parseHash(), false);
+      });
+    },
+    navigate(route){
+      const target=this.buildHash(route);
+      if(location.hash===target){ this.applyRoute({route, page:this.page, perPage:this.perPage, q:this.query}, false); return; }
+      location.hash=target;
+    },
+    applyRoute(r, push){
+      this.route=r.route==='list'?'list':'store';
+      if(r.route==='list'){
+        this.page=r.page||1; this.perPage=r.perPage||50;
+        if(typeof r.q==='string') this.query=r.q;
+        this.syncNav();
+        this.page= this.page<1?1:this.page;
+        const el=document.getElementById('secretList'); if(el) el.scrollTop=0;
+        this.loadPage();
+      } else {
+        this.syncNav();
+      }
+      if(push){
+        const target=this.buildHash(this.route);
+        if(location.hash!==target) history.pushState(null,'',target);
+      }
+    },
+    replaceHash(){
+      // 搜索/翻页时用 replace 更新哈希状态，避免每次按键都堆一条前进/后退记录
+      const target=this.buildHash(this.route);
+      if(location.hash!==target) history.replaceState(null,'',target);
     },
     refreshList(){
       this.page = 1;
       this.loadPage();
+      if(this.route==='list') this.replaceHash();
     },
     reloadCurrent(){
       this.loadPage();
+      if(this.route==='list') this.replaceHash();
     },
     loadPage(){
       // 直接用 htmx.ajax 拉片段并替换 #secretList，携带当前 q/page/per_page，避免依赖 trigger 序列化。
       const el = document.getElementById('secretList'); if(!el || !window.htmx) return;
+      if(this.route!=='list') return;
       const params = new URLSearchParams({q:(this.query||'').trim(), page:String(this.page), per_page:String(this.perPage)});
       this.loading = true;
       const done = ()=>{ this.loading=false; this.syncPagerFromDom(); };
@@ -384,7 +463,7 @@ function mykeyApp(){
     },
     onQuery(){
       if(this._searchTimer) clearTimeout(this._searchTimer);
-      this._searchTimer = setTimeout(()=>{ this.page=1; this.loadPage(); }, 250);
+      this._searchTimer = setTimeout(()=>{ this.page=1; this.loadPage(); this.replaceHash(); }, 250);
     },
     syncPagerFromDom(){
       const m = document.getElementById('pg-meta'); if(!m) return;
@@ -406,8 +485,9 @@ function mykeyApp(){
       this.page = p;
       const el=document.getElementById('secretList'); if(el) el.scrollTop=0;
       this.loadPage();
+      this.replaceHash();
     },
-    setPerPage(){ this.page=1; this.loadPage(); },
+    setPerPage(){ this.page=1; this.loadPage(); this.replaceHash(); },
     resetForm(){
       this.form={name:'',group:'',kind:'api_key',note:'',value:''};
       this.editing=false; this.showVal=false;
@@ -417,7 +497,8 @@ function mykeyApp(){
       this.form.name = i>=0 ? full.slice(i+1) : full;
       this.form.group = i>=0 ? full.slice(0,i) : '';
       this.editing = true; this.showVal = true;
-      const nm=document.querySelector('input[x-model="form.name"]'); if(nm){ nm.focus(); nm.select(); }
+      this.navigate('store');
+      this.$nextTick(()=>{ const nm=document.querySelector('input[x-model="form.name"]'); if(nm){ nm.focus(); nm.select(); } });
       this.toast('已填入上方表单，改完点“更新”');
     },
     async save(){
@@ -429,7 +510,9 @@ function mykeyApp(){
         const d = await r.json().catch(()=>({}));
         if(!r.ok){ this.toast(d.error||'保存失败', true); return; }
         this.toast('已保存 '+(this.form.group?this.form.group+'/':'')+this.form.name);
-        this.resetForm(); this.refreshList();
+        this.resetForm();
+        if(this.route==='list'){ this.refreshList(); }
+        else { this.navigate('list'); }
       }catch(e){ this.toast('网络错误：'+e.message, true); }
       finally{ this.busy=false; }
     },
