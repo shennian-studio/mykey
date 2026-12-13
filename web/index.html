@@ -138,7 +138,8 @@
   .group-head:first-child{margin-top:0}
   .group-name{font-family:var(--mono);font-size:12.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2)}
   .group-count{font-family:var(--mono);font-size:11.5px;color:var(--dim)}
-  .secret-row{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:20px;align-items:center;padding:10px 10px 10px 2px;border-bottom:1px solid var(--line)}
+  /* 三列固定：名称 | 元信息 | 32px 操作位，无论按钮文字长短右边缘恒定 */
+  .secret-row{display:grid;grid-template-columns:minmax(0,1fr) auto 32px;column-gap:16px;align-items:center;padding:10px 2px;border-bottom:1px solid var(--line)}
   .secret-row:hover{background:var(--paper2)}
   .secret-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
   .secret-row.kbd{box-shadow:inset 0 0 0 2px var(--accent)}
@@ -187,9 +188,16 @@
   .secret-side{display:flex;align-items:center;gap:18px;min-width:0}
   .secret-meta{display:flex;align-items:baseline;gap:12px;font-size:12.5px;color:var(--dim);min-width:0;white-space:nowrap}
   .secret-note{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:300px}
-  .secret-actions{display:flex;gap:2px;flex-wrap:nowrap;justify-content:flex-end;flex:0 0 auto}
-  /* 行内文本按钮等高居中，贴住右边缘同一基线 */
-  .secret-actions .btn{height:28px;padding:0 6px}
+  .secret-actions{display:flex;align-items:center;justify-content:center}
+  .row-menu-btn{appearance:none;width:32px;height:32px;border-radius:50%;border:1px solid transparent;background:transparent;color:var(--ink2);cursor:pointer;font-size:17px;line-height:1;padding:0}
+  .row:hover .row-menu-btn{border-color:var(--line2)}
+  .row-menu-btn:hover,.row-menu-btn.open{border-color:var(--accent);color:var(--accent)}
+  /* 行操作弹出面板：fixed 定位到按钮下方，不参与行布局 */
+  .row-menu{position:fixed;z-index:70;width:168px;background:var(--paper);border:1px solid var(--line2);border-radius:4px;box-shadow:0 10px 28px rgba(20,17,12,.22);padding:6px}
+  .row-menu button{display:flex;width:100%;align-items:center;justify-content:space-between;appearance:none;background:transparent;border:none;border-radius:3px;color:var(--ink);font:13.5px var(--sans);padding:8px 10px;cursor:pointer;text-align:left}
+  .row-menu button:hover{background:var(--paper2)}
+  .row-menu button.danger{color:var(--bad)}
+  .row-menu .rm-head{font-family:var(--mono);font-size:11px;color:var(--dim);padding:4px 10px 6px;word-break:break-all}
   .empty-state{padding:36px 4px;color:var(--ink2);border-bottom:1px solid var(--line)}
   .empty-state p{margin:4px 0}
 
@@ -241,7 +249,7 @@
   .toolbar .push{margin-left:0}
   .toolbar .htmx-indicator{margin-left:auto}
   .toolbar .btn{height:38px}
-  @media (max-width:640px){ .secret-row{grid-template-columns:1fr} .secret-side{justify-content:flex-start;flex-wrap:wrap} .secret-actions{justify-content:flex-start} }
+  @media (max-width:640px){ .secret-row{grid-template-columns:minmax(0,1fr) 32px} .secret-side{grid-column:1 / -1;order:3} .secret-actions{grid-column:2;grid-row:1} }
   @media (max-width:640px){ main{padding:14px 14px 10px} }
 </style>
 </head>
@@ -472,6 +480,18 @@
     </div>
   </template>
 
+  <!-- 行操作弹出面板（⋯ 触发，fixed 贴按钮定位） -->
+  <template x-teleport="body">
+    <div class="row-menu" x-show="rowMenu.open" x-cloak :style="'left:'+rowMenu.x+'px;top:'+rowMenu.y+'px'" @click.outside="closeRowMenu()">
+      <div class="rm-head" x-text="rowMenu.full"></div>
+      <button type="button" @click="rowMenuAct('view')">查看<span class="dim">Enter</span></button>
+      <button type="button" @click="rowMenuAct('hist')">历史</button>
+      <button type="button" @click="rowMenuAct('fill')">填入表单</button>
+      <button type="button" @click="rowMenuAct('pin')" x-text="rowMenu.pinned ? '取消收藏' : '收藏'"></button>
+      <button type="button" class="danger" @click="rowMenuAct('del')">删除</button>
+    </div>
+  </template>
+
   <!-- 通知 -->
   <div class="toast-wrap">
     <template x-for="t in toasts" :key="t.id">
@@ -576,6 +596,7 @@
       if(e.key==='Escape' && document.activeElement.blur) document.activeElement.blur();
       return;
     }
+    if(e.key==='Escape' && d.rowMenu && d.rowMenu.open){ e.preventDefault(); e.stopPropagation(); d.closeRowMenu(); return; }
     if(e.key==='?' || (e.shiftKey && e.key==='/')){ e.preventDefault(); if(d.unlocked) d.keysOpen=!d.keysOpen; return; }
     if(e.key==='/'){
       e.preventDefault();
@@ -606,6 +627,7 @@ function mykeyApp(){
     sideOpen:false,
     favQuery:'', favSortBy:'', favPage:1, favPerPage:50, favTotal:0, favLoading:false, favComposing:false, favLoaded:false, _favTimer:null,
     drawer:{open:false,title:'',sub:'',group:'',kind:'',version:0,pinned:false,note:'',updated_at:0,value:''},
+    rowMenu:{open:false, full:'', x:0, y:0, pinned:false},
     keysOpen:false, kbdIdx:-1,
     gen:{on:false, lower:true, upper:true, digits:true, symbols:true, len:24, value:''},
     form:{name:'',group:'',kind:'api_key',note:'',value:''},
@@ -623,6 +645,12 @@ function mykeyApp(){
       this.bindRouter();
       if(this.unlocked){ this.applyRoute(this.parseHash(), false); }
       // 搜索已走服务端 ?q=，列表片段到达后只需同步分页元信息。
+      if(!window.__rowMenuScrollBound){
+        window.__rowMenuScrollBound=true;
+        const closeOnScroll=()=>{ try{ const d=Alpine.$data(document.querySelector('[x-data]')); if(d) d.closeRowMenu(); }catch(e){} };
+        document.addEventListener('scroll', closeOnScroll, true);
+        window.addEventListener('resize', closeOnScroll);
+      }
       document.body.addEventListener('htmx:afterSwap', (e)=>{
         const id = e.detail && e.detail.target && e.detail.target.id;
         if(id==='secretList') this.syncPagerFromDom();
@@ -749,6 +777,7 @@ function mykeyApp(){
       this.replaceHash();
     },
     loadPage(){
+      this.closeRowMenu();
       // 直接用 htmx.ajax 拉片段并替换 #secretList，携带当前 q/page/per_page，避免依赖 trigger 序列化。
       const el = document.getElementById('secretList'); if(!el || !window.htmx) return;
       if(this.route!=='list') return;
@@ -761,6 +790,7 @@ function mykeyApp(){
       }catch(e){ this.loading=false; }
     },
     loadFavPage(){
+      this.closeRowMenu();
       const el = document.getElementById('favList'); if(!el || !window.htmx) return;
       if(this.route!=='fav') return;
       const params = new URLSearchParams({q:(this.favQuery||'').trim(), group:'', pinned:'1', sort:this.favSortBy||'', page:String(this.favPage), per_page:String(this.favPerPage)});
@@ -1018,6 +1048,34 @@ function mykeyApp(){
       const btn = e.target.closest('button[data-act]'); if(!btn) return;
       const full = btn.dataset.full || '';
       const act = btn.dataset.act;
+      if(act==='menu'){ this.openRowMenu(btn, full); return; }
+      if(act==='view') this.openView(full);
+      else if(act==='hist') this.openHist(full);
+      else if(act==='fill') this.fillForm(full);
+      else if(act==='pin') this.togglePin(full);
+      else if(act==='del') this.del(full);
+    },
+    openRowMenu(btn, full){
+      if(this.rowMenu.open && this.rowMenu.full===full){ this.closeRowMenu(); return; }
+      const r = btn.getBoundingClientRect();
+      const w = 168, h = 210;
+      let x = r.right - w;
+      let y = r.bottom + 6;
+      if(x < 8) x = 8;
+      if(y + h > window.innerHeight - 8) y = Math.max(8, r.top - h - 6);
+      this.rowMenu = {open:true, full, x, y, pinned: !!this.pinnedMap[full]};
+      document.querySelectorAll('.row-menu-btn.open').forEach(b=>b.classList.remove('open'));
+      btn.classList.add('open');
+      this._rowMenuBtn = btn;
+    },
+    closeRowMenu(){
+      this.rowMenu.open=false;
+      if(this._rowMenuBtn){ this._rowMenuBtn.classList.remove('open'); this._rowMenuBtn=null; }
+    },
+    rowMenuAct(act){
+      const full=this.rowMenu.full;
+      this.closeRowMenu();
+      if(!full) return;
       if(act==='view') this.openView(full);
       else if(act==='hist') this.openHist(full);
       else if(act==='fill') this.fillForm(full);

@@ -640,11 +640,7 @@ func cmdWeb(args []string) {
 						<span class="secret-note" title="%s">%s</span>
 					</div>
 					<div class="secret-actions">
-						<button class="btn btn-text" data-act="view" data-full="%s">查看</button>
-						<button class="btn btn-text" data-act="hist" data-full="%s">历史</button>
-						<button class="btn btn-text" data-act="fill" data-full="%s">填入</button>
-						<button class="btn btn-text" data-act="pin" data-full="%s">%s</button>
-						<button class="btn btn-text danger" data-act="del" data-full="%s">删除</button>
+						<button type="button" class="row-menu-btn" data-act="menu" data-full="%s" aria-label="更多操作" title="更多">⋯</button>
 					</div>
 				</div>
 			</div>`,
@@ -657,8 +653,6 @@ func cmdWeb(args []string) {
 				html.EscapeString(crypto.FormatTime(s.UpdatedAt)),
 				html.EscapeString(s.Note),
 				html.EscapeString(s.Note),
-				html.EscapeString(s.FullName()), html.EscapeString(s.FullName()), html.EscapeString(s.FullName()), html.EscapeString(s.FullName()),
-				pinLabel(s.IsPinned()),
 				html.EscapeString(s.FullName()))
 		}
 		// 追加式分页的终页标记交给前端；这里同时输出总数供 header 以外读取
@@ -873,13 +867,6 @@ func parsePaging(q url.Values) (page, perPage, offset int) {
 	return page, perPage, (page - 1) * perPage
 }
 
-// pinLabel 行内收藏按钮文案。
-func pinLabel(pinned bool) string {
-	if pinned {
-		return "取消收藏"
-	}
-	return "收藏"
-}
 
 
 // groupCountsJSON 把分组计数编码为 JSON 文本（供前端建树；空组键保留）。
