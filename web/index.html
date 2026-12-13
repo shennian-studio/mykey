@@ -462,6 +462,40 @@
     </div>
   </template>
 
+  <!-- 编辑弹窗（不跳页；值默认密码样式，点显示才看；保存后留在原列表刷新） -->
+  <template x-teleport="body">
+    <div class="modal-back" x-show="editModal.open" x-cloak @keydown.escape.window="closeEdit()">
+      <div class="modal" @click.outside="closeEdit()">
+        <h3>编辑 <span class="dim" x-text="editModal.full"></span></h3>
+        <form @submit.prevent="saveEdit()">
+          <div class="row" style="align-items:end">
+            <div style="flex:2"><label>名称</label><input x-model="editModal.name" placeholder="名称"></div>
+            <div><label>分组</label><input x-model="editModal.group" placeholder="分组"></div>
+            <div><label>类型</label>
+              <select x-model="editModal.kind">
+                <option value="api_key">api_key</option>
+                <option value="password">password</option>
+                <option value="token">token</option>
+                <option value="secret">secret</option>
+                <option value="conn">conn</option>
+              </select>
+            </div>
+            <div><label>备注</label><input x-model="editModal.note" placeholder="可选"></div>
+          </div>
+          <div class="row" style="margin-top:14px;align-items:end">
+            <div style="flex:3"><label>值</label><input :type="editModal.show ? 'text' : 'password'" x-model="editModal.value" placeholder="粘贴密钥" autocomplete="off"></div>
+            <button type="button" class="btn narrow" @click="editModal.show=!editModal.show" x-text="editModal.show ? '隐藏' : '显示'"></button>
+          </div>
+          <p class="err" x-show="editModal.err" x-text="editModal.err"></p>
+          <div style="margin-top:16px;text-align:right;display:flex;gap:8px;justify-content:flex-end">
+            <button type="button" class="btn" @click="closeEdit()" :disabled="editModal.busy">取消</button>
+            <button type="submit" class="btn btn-primary" style="min-width:96px" :disabled="editModal.busy || !editModal.name || !editModal.value" x-text="editModal.busy ? '保存中…' : '保存'"></button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </template>
+
   <!-- 历史 / 回滚 -->
   <template x-teleport="body">
     <div class="modal-back" x-show="modal.hist.open" x-cloak @keydown.escape.window="closeModal('hist')">
@@ -616,7 +650,7 @@
     else if(e.key==='Enter'){ const f=d.kbdRow(); if(f) d.openDrawer(f.dataset.full); }
     else if(e.key==='c'){ const f=d.kbdRow(); if(f) d.copyRowVal(f.dataset.full); }
     else if(e.key==='p'){ const f=d.kbdRow(); if(f) d.togglePin(f.dataset.full); }
-    else if(e.key==='e'){ const f=d.kbdRow(); if(f) d.fillForm(f.dataset.full); }
+    else if(e.key==='e'){ const f=d.kbdRow(); if(f) d.editSecret(f.dataset.full); }
   });
 })();
 </script>
@@ -631,6 +665,7 @@ function mykeyApp(){
     favQuery:'', favSortBy:'', favPage:1, favPerPage:50, favTotal:0, favLoading:false, favComposing:false, favLoaded:false, _favTimer:null,
     drawer:{open:false,title:'',sub:'',group:'',kind:'',version:0,pinned:false,note:'',updated_at:0,value:''},
     rowMenu:{open:false, full:'', x:0, y:0, pinned:false},
+    editModal:{open:false, full:'', name:'', group:'', kind:'api_key', note:'', value:'', show:false, busy:false, err:''},
     keysOpen:false, kbdIdx:-1,
     gen:{on:false, lower:true, upper:true, digits:true, symbols:true, len:24, value:''},
     form:{name:'',group:'',kind:'api_key',note:'',value:''},
@@ -996,20 +1031,58 @@ function mykeyApp(){
       this.toast('已填入上方表单，改完点“更新”');
     },
     async editSecret(full){
-      // 拉当前值填进表单再改，不用用户重新粘贴
+      // 弹窗编辑：拉当前值预填（密码样式显示），不跳页；kind/note 从列表 API 补
       const i = full.lastIndexOf('/');
-      this.form.name = i>=0 ? full.slice(i+1) : full;
-      this.form.group = i>=0 ? full.slice(0,i) : '';
+      const nm = i>=0 ? full.slice(i+1) : full;
+      const grp = i>=0 ? full.slice(0,i) : '';
+      // 先用占位打开弹窗（加载中），避免点了没反应
+      this.editModal = {open:true, full, name:nm, group:grp, kind:'api_key', note:'', value:'', show:false, busy:true, err:''};
       try{
-        const r = await fetch('/api/secrets/'+encodeURIComponent(full));
+        const [rv, rl] = await Promise.all([
+          fetch('/api/secrets/'+encodeURIComponent(full)),
+          fetch('/api/secrets?paged=1&page=1&per_page=1&q='+encodeURIComponent(full))
+        ]);
+        const dv = await rv.json().catch(()=>({}));
+        if(!rv.ok){ this.editModal.err=(dv&&dv.error)||'读取失败'; this.editModal.busy=false; return; }
+        let kind='api_key', note='';
+        try{
+          const dl = await rl.json().catch(()=>null);
+          const hit = dl && dl.items ? dl.items.find(x=>x.full_name===full) : null;
+          if(hit){ kind=hit.kind||kind; note=hit.note||''; }
+        }catch(e){}
+        if(this.editModal.full!==full) return;
+        this.editModal.value = dv.value || '';
+        this.editModal.kind = kind;
+        this.editModal.note = note;
+        this.editModal.busy = false;
+        this.$nextTick(()=>{ const el=document.querySelector('.modal input[x-model="editModal.name"]'); if(el){ el.focus(); el.select(); } });
+      }catch(e){ this.editModal.err=e.message; this.editModal.busy=false; }
+    },
+    closeEdit(){
+      this.editModal.open=false;
+      this.editModal.value='';
+      this.editModal.show=false;
+      this.editModal.err='';
+    },
+    async saveEdit(){
+      const m=this.editModal;
+      if(!m.name || !m.value) return;
+      m.busy=true; m.err='';
+      try{
+        const r = await fetch('/api/secrets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:m.name.trim(), group:m.group.trim(), kind:m.kind||'secret', note:m.note.trim(), value:m.value})});
         const d = await r.json().catch(()=>({}));
-        if(!r.ok){ this.toast(d.error||'读取失败', true); return; }
-        this.form.value = d.value || '';
-        this.editing = true; this.showVal = true;
-        this.navigate('store');
-        this.$nextTick(()=>{ const nm=document.querySelector('input[x-model="form.name"]'); if(nm){ nm.focus(); nm.select(); } });
-        this.toast('正在编辑 '+full+'，改完点“更新”');
-      }catch(e){ this.toast(e.message, true); }
+        if(!r.ok){ m.err=d.error||'保存失败'; m.busy=false; return; }
+        const renamed = (m.group?m.group+'/':'')+m.name !== m.full;
+        this.toast('已保存 '+(m.group?m.group+'/':'')+m.name);
+        this.closeEdit();
+        if(renamed){
+          // 改名/改组会产生新条目，旧条目需删除（保持一次编辑行为明确）
+          try{ await fetch('/api/secrets/'+encodeURIComponent(m.full),{method:'DELETE'}); }catch(e){}
+        }
+        if(this.route==='fav') this.refreshFav();
+        else if(this.route==='list') this.refreshList();
+      }catch(e){ m.err='网络错误：'+e.message; }
+      finally{ if(this.editModal.open) this.editModal.busy=false; }
     },
     async save(){
       this.busy=true;
