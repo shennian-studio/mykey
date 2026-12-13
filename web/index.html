@@ -64,7 +64,13 @@
   .list-section{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;margin-bottom:0}
   /* 全部页：左分组边栏 + 右主区 */
   .list-layout{display:grid;grid-template-columns:196px minmax(0,1fr);gap:22px;flex:1 1 auto;min-height:0;align-items:stretch}
+  .list-layout.side-collapsed{grid-template-columns:40px minmax(0,1fr);gap:14px}
   .side-panel{border-right:1px solid var(--line);padding-right:16px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+  .side-collapsed .side-panel{padding-right:0;border-right:none;align-items:center}
+  .side-toggle-row{display:flex;align-items:center;justify-content:flex-end;padding:0 2px 6px}
+  .side-toggle{appearance:none;width:28px;height:24px;border:1px solid var(--line2);border-radius:3px;background:transparent;color:var(--ink2);cursor:pointer;font:12px var(--mono);line-height:1}
+  .side-toggle:hover{border-color:var(--accent);color:var(--accent)}
+  .side-rail-label{writing-mode:vertical-rl;font-family:var(--mono);font-size:11px;color:var(--dim);letter-spacing:.1em;padding-top:8px}
   .side-title{font-family:var(--mono);font-size:11.5px;color:var(--dim);letter-spacing:.08em;text-transform:uppercase;padding:2px 10px 8px}
   .side-tree{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-gutter:stable}
   .side-tree::-webkit-scrollbar{width:6px}
@@ -78,7 +84,9 @@
   .fav-empty{padding:40px 4px;color:var(--ink2)}
   @media (max-width:760px){
     .list-layout{grid-template-columns:1fr;gap:12px}
+    .list-layout.side-collapsed{grid-template-columns:1fr}
     .side-panel{border-right:none;padding-right:0;max-height:180px}
+    .side-collapsed .side-panel{max-height:none}
   }
   .list-section .sec-head{flex:0 0 auto}
   .list-section .toolbar{flex:0 0 auto}
@@ -330,10 +338,12 @@
       <!-- 全部密钥页（页内路由 #/list）：头部+搜索+分页固定，只有列表体滚动 -->
       <section class="list-section" x-show="route==='list'" x-cloak>
         <div class="sec-head"><span class="sec-no">02</span><h2>全部密钥</h2><span class="hint"><button type="button" class="btn btn-text dimbtn" @click="openKeys()" title="快捷键说明 (?)">快捷键 ?</button></span></div>
-        <div class="list-layout">
+        <div class="list-layout" :class="{'side-collapsed': !sideOpen}">
           <aside class="side-panel" x-show="tree.length">
-            <div class="side-title">分组</div>
-            <div class="side-tree tree-list">
+            <div class="side-toggle-row"><button type="button" class="side-toggle" @click="sideOpen=!sideOpen" x-text="sideOpen ? '‹' : '›'" :title="sideOpen ? '收起分组' : '展开分组'"></button></div>
+            <div class="side-title" x-show="sideOpen">分组</div>
+            <div class="side-rail-label" x-show="!sideOpen">分组</div>
+            <div class="side-tree tree-list" x-show="sideOpen">
               <button type="button" class="tree-item side-all" :class="{on: groupFilter===''}" @click="setGroup('')"><span class="tn">全部</span><span class="tc" x-text="total"></span></button>
               <template x-for="t in tree" :key="t.path">
                 <button type="button" class="tree-item" :class="{on: groupFilter===t.path}" :style="'padding-left:'+(10+t.depth*18)+'px'" @click="setGroup(t.path)"><span class="tn" x-text="t.label"></span><span class="tc" x-text="t.count"></span></button>
@@ -590,6 +600,7 @@ function mykeyApp(){
     password:'', query:'', showVal:false, editing:false, route:'store',
     page:1, perPage:50, total:0, loading:false, _searchTimer:null, _routeInit:false,
     sortBy:'', groupFilter:'', pinnedOnly:false, tree:[], treeOpen:false, pinnedMap:{}, composing:false,
+    sideOpen:false,
     favQuery:'', favSortBy:'', favPage:1, favPerPage:50, favTotal:0, favLoading:false, favComposing:false, favLoaded:false, _favTimer:null,
     drawer:{open:false,title:'',sub:'',group:'',kind:'',version:0,pinned:false,note:'',updated_at:0,value:''},
     keysOpen:false, kbdIdx:-1,
@@ -601,6 +612,8 @@ function mykeyApp(){
     },
     toasts:[], _toastId:0,
     async init(){
+      try{ const so=localStorage.getItem('mykey-sideOpen'); if(so==='1') this.sideOpen=true; else if(so==='0') this.sideOpen=false; }catch(e){}
+      this.$watch('sideOpen', v=>{ try{ localStorage.setItem('mykey-sideOpen', v?'1':'0'); }catch(e){} });
       const r = await fetch('/api/status'); const d = await r.json().catch(()=>({}));
       this.initialized = !!d.initialized; this.unlocked = !!d.unlocked;
       this.setStatus(d);
@@ -880,14 +893,14 @@ function mykeyApp(){
       });
     },
     setGroup(g){
-      this.treeOpen=false;
       this.groupFilter=g||'';
-      this.page=1; this.loadPage(); this.replaceHash();
+      this.page=1;
+      const el=document.getElementById('secretList'); if(el) el.scrollTop=0;
+      this.loadPage(); this.replaceHash();
+      this.toast(g ? ('已筛选分组：'+g) : '已显示全部分组');
     },
     togglePinned(){
-      this.treeOpen=false;
-      this.pinnedOnly=!this.pinnedOnly;
-      this.page=1; this.loadPage(); this.replaceHash();
+      this.navigate('fav');
     },
     setSort(){ this.page=1; this.loadPage(); this.replaceHash(); },
     get hasNext(){ return this.page*this.perPage < this.total; },
