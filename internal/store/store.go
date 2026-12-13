@@ -246,9 +246,18 @@ func (d *DB) ListPageFiltered(q, sort, group string, pinnedOnly bool, limit, off
 	if err := d.sql.QueryRow(`SELECT COUNT(*) FROM secrets`+where, args...).Scan(&total); err != nil {
 		return nil, 0, nil, err
 	}
+	// 边栏树计数：全量分组（只跟随搜索词 q，不跟随 group/pinned 筛选），
+	// 否则选一个组后边栏会只剩该组、其他组像消失了一样。
 	counts := map[string]int{}
 	{
-		rows, err := d.sql.Query(`SELECT group_name, COUNT(*) FROM secrets`+where+` GROUP BY group_name`, args...)
+		treeWhere, treeArgs := "", []any{}
+		if q != "" {
+			esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(q))
+			like := "%" + esc + "%"
+			treeWhere = ` WHERE lower(name) LIKE ? ESCAPE '\' OR lower(group_name) LIKE ? ESCAPE '\' OR lower(note) LIKE ? ESCAPE '\'`
+			treeArgs = append(treeArgs, like, like, like)
+		}
+		rows, err := d.sql.Query(`SELECT group_name, COUNT(*) FROM secrets`+treeWhere+` GROUP BY group_name`, treeArgs...)
 		if err != nil {
 			return nil, 0, nil, err
 		}
