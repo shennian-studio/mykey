@@ -68,7 +68,10 @@
   .side-panel{border-right:1px solid var(--line);padding-right:16px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
   .side-collapsed .side-panel{padding-right:0;border-right:none;align-items:center}
   .side-toggle-row{display:flex;align-items:center;justify-content:flex-end;padding:0 2px 6px}
-  .side-toggle{appearance:none;width:28px;height:24px;border:1px solid var(--line2);border-radius:3px;background:transparent;color:var(--ink2);cursor:pointer;font:12px var(--mono);line-height:1}
+  .side-toggle{appearance:none;min-width:28px;height:24px;padding:0 8px;border:1px solid var(--line2);border-radius:3px;background:transparent;color:var(--ink2);cursor:pointer;font:12px var(--mono);line-height:1;white-space:nowrap}
+  .tree-item .caret{flex:0 0 auto;width:14px;text-align:center;color:var(--dim);font-size:11px}
+  .tree-item.parent{cursor:pointer}
+  .tree-item.parent.on{background:var(--paper2)}
   .side-toggle:hover{border-color:var(--accent);color:var(--accent)}
   .side-rail-label{writing-mode:vertical-rl;font-family:var(--mono);font-size:11px;color:var(--dim);letter-spacing:.1em;padding-top:8px}
   .side-title{font-family:var(--mono);font-size:11.5px;color:var(--dim);letter-spacing:.08em;text-transform:uppercase;padding:2px 10px 8px}
@@ -340,13 +343,13 @@
         <div class="sec-head"><span class="sec-no">02</span><h2>全部密钥</h2><span class="hint"><button type="button" class="btn btn-text dimbtn" @click="openKeys()" title="快捷键说明 (?)">快捷键 ?</button></span></div>
         <div class="list-layout" :class="{'side-collapsed': !sideOpen}">
           <aside class="side-panel" x-show="tree.length">
-            <div class="side-toggle-row"><button type="button" class="side-toggle" @click="sideOpen=!sideOpen" x-text="sideOpen ? '‹' : '›'" :title="sideOpen ? '收起分组' : '展开分组'"></button></div>
+            <div class="side-toggle-row"><button type="button" class="side-toggle" @click="sideOpen=!sideOpen" x-text="sideOpen ? '‹ 收起' : '› 分组'" :title="sideOpen ? '收起分组' : '展开分组'"></button></div>
             <div class="side-title" x-show="sideOpen">分组</div>
             <div class="side-rail-label" x-show="!sideOpen">分组</div>
             <div class="side-tree tree-list" x-show="sideOpen">
               <button type="button" class="tree-item side-all" :class="{on: groupFilter===''}" @click="setGroup('')"><span class="tn">全部</span><span class="tc" x-text="total"></span></button>
-              <template x-for="t in tree" :key="t.path">
-                <button type="button" class="tree-item" :class="{on: groupFilter===t.path}" :style="'padding-left:'+(10+t.depth*18)+'px'" @click="setGroup(t.path)"><span class="tn" x-text="t.label"></span><span class="tc" x-text="t.count"></span></button>
+              <template x-for="t in visibleTree()" :key="t.path">
+                <button type="button" class="tree-item" :class="{on: groupFilter===t.path, parent: t.hasChildren}" :style="'padding-left:'+(10+t.depth*18)+'px'" @click="onTreeClick(t)"><span class="caret" x-show="t.hasChildren" x-text="isExpanded(t.path) ? '▾' : '▸'"></span><span class="tn" x-text="t.label"></span><span class="tc" x-text="t.count"></span></button>
               </template>
             </div>
           </aside>
@@ -599,7 +602,7 @@ function mykeyApp(){
     initialized:false, unlocked:false, busy:false, errText:'',
     password:'', query:'', showVal:false, editing:false, route:'store',
     page:1, perPage:50, total:0, loading:false, _searchTimer:null, _routeInit:false,
-    sortBy:'', groupFilter:'', pinnedOnly:false, tree:[], treeOpen:false, pinnedMap:{}, composing:false,
+    sortBy:'', groupFilter:'', pinnedOnly:false, tree:[], treeOpen:false, expandedSet:{}, pinnedMap:{}, composing:false,
     sideOpen:false,
     favQuery:'', favSortBy:'', favPage:1, favPerPage:50, favTotal:0, favLoading:false, favComposing:false, favLoaded:false, _favTimer:null,
     drawer:{open:false,title:'',sub:'',group:'',kind:'',version:0,pinned:false,note:'',updated_at:0,value:''},
@@ -875,11 +878,38 @@ function mykeyApp(){
       keys.forEach(g=>{ if(!g) return; const parts=g.split('/'); for(let i=1;i<=parts.length;i++) prefixes.add(parts.slice(0,i).join('/')); });
       const list=[];
       [...prefixes].sort().forEach(path=>{
-        let c=0; keys.forEach(g=>{ if(g===path || g.startsWith(path+'/')) c+=(counts[g]||0); });
+        let c=0, direct=0; keys.forEach(g=>{ if(g===path) direct+=(counts[g]||0); if(g===path || g.startsWith(path+'/')) c+=(counts[g]||0); });
         const segs=path.split('/'); const depth=segs.length-1;
-        list.push({path, label: segs[segs.length-1], depth, count:c});
+        list.push({path, label: segs[segs.length-1], depth, count:c, direct, hasChildren: [...prefixes].some(x=>x.startsWith(path+'/'))});
       });
       this.tree=list;
+    },
+    isExpanded(path){
+      // 书签风：顶层默认展开，深层记住手动开关（expandedSet）
+      if(this.expandedSet[path]!==undefined) return !!this.expandedSet[path];
+      return path.indexOf('/')<0;
+    },
+    visibleTree(){
+      const out=[];
+      const stack=[]; // 已展开的祖先链
+      for(const t of this.tree){
+        while(stack.length && t.depth<stack[stack.length-1].depth) stack.pop();
+        const parentOpen = stack.every(a=>this.isExpanded(a.path));
+        if(parentOpen) out.push(t);
+        if(t.hasChildren) stack.push(t);
+      }
+      return out;
+    },
+    onTreeClick(t){
+      if(t.hasChildren){
+        // 父组只切换展开，不改筛选——避免“点一下跳走了”
+        this.expandedSet[t.path]=!this.isExpanded(t.path);
+        this.expandedSet=Object.assign({}, this.expandedSet);
+        return;
+      }
+      // 叶子：点选筛选；再点一次已选叶子则取消筛选回全部
+      if(this.groupFilter===t.path) this.setGroup('');
+      else this.setGroup(t.path);
     },
     applyListClientFilter(){
       // 收藏筛选在服务端做；这里仅处理分组前缀的即时隐藏（服务端 group 精确匹配时兜底）
