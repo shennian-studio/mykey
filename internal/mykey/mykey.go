@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"mykey/internal/crypto"
 	"mykey/internal/store"
@@ -12,10 +13,16 @@ import (
 
 // Service 聚合 DB + root key，提供解锁后的业务操作。
 type Service struct {
-	DB       *store.DB
-	RootKey  []byte // KEK-服务（来自 root.key 文件）
-	kekYou   []byte // KEK-你（主密码派生），解锁后才有
-	svc      *store.DB
+	DB          *store.DB
+	DBPath      string
+	RootKeyPath string
+	RootKey     []byte // KEK-服务（来自 root.key 文件）
+	kekYou      []byte // KEK-你（主密码派生），解锁后才有
+	svc         *store.DB
+
+	backupMu              sync.Mutex
+	backupAutoMu          sync.Mutex
+	backupLastAutoAttempt int64
 }
 
 func New(dbPath, rootKeyPath string) (*Service, error) {
@@ -30,7 +37,7 @@ func New(dbPath, rootKeyPath string) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{DB: db, RootKey: rk, svc: db}
+	s := &Service{DB: db, DBPath: dbPath, RootKeyPath: rootKeyPath, RootKey: rk, svc: db}
 	return s, nil
 }
 

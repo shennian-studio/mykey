@@ -171,6 +171,10 @@
   .kbd-table{width:100%;border-collapse:collapse;font-size:13px}
   .kbd-table td{padding:7px 6px;border-bottom:1px solid var(--line)}
   .kbd-table td:first-child{font-family:var(--mono);white-space:nowrap;color:var(--ink2);width:130px}
+  .settings-section{flex:1 1 auto;min-height:0;overflow-y:auto}
+  .set-block{border:1px solid var(--line);border-radius:4px;padding:16px 18px;background:var(--paper)}
+  .set-block h3{margin:0 0 10px;font-family:var(--serif);font-size:16px}
+  .bk-row{display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid var(--line);font-size:13px;flex-wrap:wrap}
   .strength{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:8px}
   .strength>div{height:100%;transition:width .15s}
   .checkrow{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:10px;font-size:13px;color:var(--ink2)}
@@ -320,6 +324,7 @@
       <a href="#/store" id="navStore">01 存入</a>
       <a href="#/list" id="navList">02 全部</a>
       <a href="#/fav" id="navFav">03 收藏</a>
+      <a href="#/settings" id="navSettings">04 设置</a>
     </nav>
     <span class="status"><button type="button" id="themeBtn" class="theme-btn" aria-label="切换黑白" title="切换黑白"></button><span id="statusDot" class="dot"></span><span id="statusTxt">…</span></span>
   </div>
@@ -501,6 +506,51 @@
         </div>
         <div class="fav-empty" x-show="favLoaded && favTotal===0"><p>还没有收藏，去「全部」页点某行的「收藏」。</p></div>
       </section>
+
+      <!-- 设置页（页内路由 #/settings）：备份开关在此 -->
+      <section class="settings-section" x-show="route==='settings'" x-cloak>
+        <div class="sec-head"><span class="sec-no">04</span><h2>设置</h2></div>
+
+        <div class="set-block">
+          <h3>备份</h3>
+          <p class="dim" style="margin:4px 0 12px">备份是库文件 + root.key 打 ZIP。自动备份在你解锁使用时顺带触发。</p>
+          <div class="row" style="align-items:end">
+            <div style="flex:2">
+              <label>自动备份</label>
+              <button type="button" class="btn" :class="{'btn-primary': bk.enabled}" @click="bk.enabled=!bk.enabled" x-text="bk.enabled ? '已开启（点关闭）' : '已关闭（点开启）'"></button>
+            </div>
+            <div><label>间隔（小时）</label><input type="number" min="1" max="8760" x-model.number="bk.interval_hours"></div>
+            <div><label>保留份数</label><input type="number" min="1" max="200" x-model.number="bk.keep"></div>
+            <div><label>备份目录（留空=库目录下 backups/）</label><input x-model="bk.dir" placeholder="如 /data/mykey-backups"></div>
+          </div>
+          <div class="checkrow">
+            <label><input type="checkbox" x-model="bk.include_root"> 备份包包含 root.key（恢复成对需要）</label>
+          </div>
+          <p class="err" x-show="bk.err" x-text="bk.err"></p>
+          <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-primary" @click="saveSettings()" :disabled="bk.busy" x-text="bk.busy ? '保存中…' : '保存设置'"></button>
+            <button type="button" class="btn" @click="manualBackup()" :disabled="bk.busy">立即备份一次</button>
+            <button type="button" class="btn" @click="loadSettings()" :disabled="bk.busy">刷新列表</button>
+          </div>
+        </div>
+
+        <div class="set-block" style="margin-top:26px">
+          <h3>备份文件</h3>
+          <div x-show="!bk.list.length" class="dim" style="padding:8px 2px">暂无备份，点上方「立即备份一次」。</div>
+          <template x-for="b in bk.list" :key="b.name">
+            <div class="bk-row">
+              <span class="mono" x-text="b.name"></span>
+              <span class="dim" x-text="fmtTime(b.created_at)"></span>
+              <span class="dim" x-text="(b.size/1024).toFixed(1)+' KB'"></span>
+              <span class="chip" x-text="b.kind"></span>
+              <span class="spacer"></span>
+              <a class="btn btn-text" :href="'/api/backup/download?name='+encodeURIComponent(b.name)">下载</a>
+              <button type="button" class="btn btn-text danger" @click="delBackup(b.name)">删除</button>
+            </div>
+          </template>
+          <p class="dim" style="margin-top:10px">恢复请在终端执行：<code class="mono">mykey backup restore &lt;文件&gt;</code>（会覆盖当前库，旧库留 .pre-restore；恢复后重启 Web 再解锁）。</p>
+        </div>
+      </section>
     </div>
   </template>
 
@@ -628,7 +678,7 @@
         <h3>快捷键</h3>
         <table class="kbd-table">
           <tr><td>/</td><td>聚焦列表搜索（不在存入页时先切到全部页）</td></tr>
-          <tr><td>1 / 2</td><td>切到存入页 / 全部页</td></tr>
+          <tr><td>1 / 2 / 3 / 4</td><td>切到存入 / 全部 / 收藏 / 设置页</td></tr>
           <tr><td>j / k 或 ↓ / ↑</td><td>在列表中移动焦点行</td></tr>
           <tr><td>Enter</td><td>打开聚焦行的详情抽屉</td></tr>
           <tr><td>c</td><td>复制聚焦行的值</td></tr>
@@ -700,6 +750,8 @@
     if(!d.unlocked) return;
     if(e.key==='1'){ d.navigate('store'); return; }
     if(e.key==='2'){ d.navigate('list'); return; }
+    if(e.key==='3'){ d.navigate('fav'); return; }
+    if(e.key==='4'){ d.navigate('settings'); return; }
     if(d.route!=='list') return;
     if(e.key==='j'||e.key==='ArrowDown'){ e.preventDefault(); d.moveKbd(1); }
     else if(e.key==='k'||e.key==='ArrowUp'){ e.preventDefault(); d.moveKbd(-1); }
@@ -719,6 +771,7 @@ function mykeyApp(){
     sortBy:'', groupFilter:'', pinnedOnly:false, tree:[], treeOpen:false, expandedSet:{}, pinnedMap:{}, composing:false,
     sideOpen:false,
     favQuery:'', favSortBy:'', favPage:1, favPerPage:50, favTotal:0, favLoading:false, favComposing:false, favLoaded:false, _favTimer:null,
+    bk:{enabled:false, interval_hours:24, keep:10, include_root:true, dir:'', list:[], busy:false, err:'', loaded:false},
     drawer:{open:false,title:'',sub:'',group:'',kind:'',version:0,pinned:false,note:'',updated_at:0,value:''},
     rowMenu:{open:false, full:'', x:0, y:0, pinned:false},
     editModal:{open:false, full:'', name:'', group:'', kind:'api_key', note:'', value:'', show:false, busy:false, err:''},
@@ -778,12 +831,13 @@ function mykeyApp(){
       const route=(path==='list'||path==='')?'list':(path==='store'?'store':'store');
       const page=parseInt(p.get('page')||'1',10);
       const perPage=parseInt(p.get('per_page')||'50',10);
-      return {route: h.startsWith('fav')?'fav':(h.startsWith('list')?'list':(h.startsWith('store')?'store':route)),
+      return {route: h.startsWith('settings')?'settings':(h.startsWith('fav')?'fav':(h.startsWith('list')?'list':(h.startsWith('store')?'store':route))),
               page: isNaN(page)||page<1?1:page,
               perPage: isNaN(perPage)||perPage<1?50:perPage,
               q: p.get('q')||'', sort: p.get('sort')||'', group: p.get('group')||'', pinned: p.get('pinned')==='1'};
     },
     buildHash(route){
+      if(route==='settings') return '#/settings';
       if(route==='fav'){
         const p=new URLSearchParams();
         if(this.favPage>1) p.set('page',String(this.favPage));
@@ -809,10 +863,11 @@ function mykeyApp(){
     syncNav(){
       const nav=document.getElementById('topnav');
       if(nav) nav.hidden=!this.unlocked;
-      const aS=document.getElementById('navStore'), aL=document.getElementById('navList'), aF=document.getElementById('navFav');
+      const aS=document.getElementById('navStore'), aL=document.getElementById('navList'), aF=document.getElementById('navFav'), aSet=document.getElementById('navSettings');
       if(aS) aS.classList.toggle('on', this.route==='store');
       if(aL) aL.classList.toggle('on', this.route==='list');
       if(aF) aF.classList.toggle('on', this.route==='fav');
+      if(aSet) aSet.classList.toggle('on', this.route==='settings');
     },
     bindRouter(){
       window.addEventListener('hashchange', ()=>{
@@ -831,7 +886,7 @@ function mykeyApp(){
       location.hash=target;
     },
     applyRoute(r, push){
-      this.route=(r.route==='list'||r.route==='fav')?r.route:'store';
+      this.route=(r.route==='list'||r.route==='fav'||r.route==='settings')?r.route:'store';
       if(r.route==='list'){
         this.page=r.page||1; this.perPage=r.perPage||50;
         if(typeof r.q==='string') this.query=r.q;
@@ -848,6 +903,9 @@ function mykeyApp(){
         this.favPage= this.favPage<1?1:this.favPage;
         const el=document.getElementById('favList'); if(el) el.scrollTop=0;
         this.loadFavPage();
+      } else if(r.route==='settings'){
+        this.syncNav();
+        this.loadSettings();
       } else {
         this.syncNav();
       }
@@ -1374,6 +1432,53 @@ function mykeyApp(){
       document.documentElement.dataset.theme=next;
       try{ localStorage.setItem('mykey-theme', next); }catch(e){}
       this.syncThemeBtn();
+    },
+    /* ---- 备份设置 ---- */
+    async loadSettings(){
+      this.bk.busy=true; this.bk.err='';
+      try{
+        const rs = await fetch('/api/backup/settings');
+        const ds = await rs.json().catch(()=>({}));
+        if(rs.ok){ this.bk.enabled=!!ds.enabled; this.bk.interval_hours=ds.interval_hours||24; this.bk.keep=ds.keep||10; this.bk.include_root=ds.include_root!==false; this.bk.dir=ds.dir||''; }
+        const rl = await fetch('/api/backup/list');
+        const dl = await rl.json().catch(()=>[]);
+        this.bk.list = Array.isArray(dl)?dl:[];
+        this.bk.loaded=true;
+      }catch(e){ this.bk.err='网络错误：'+e.message; }
+      finally{ this.bk.busy=false; }
+    },
+    async saveSettings(){
+      this.bk.busy=true; this.bk.err='';
+      try{
+        const body={enabled:!!this.bk.enabled, interval_hours:parseInt(this.bk.interval_hours,10)||24, keep:parseInt(this.bk.keep,10)||10, include_root:!!this.bk.include_root, dir:(this.bk.dir||'').trim()};
+        const r = await fetch('/api/backup/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+        const d = await r.json().catch(()=>({}));
+        if(!r.ok){ this.bk.err=d.error||'保存失败'; return; }
+        this.bk.enabled=!!d.enabled; this.bk.interval_hours=d.interval_hours; this.bk.keep=d.keep; this.bk.include_root=d.include_root!==false; this.bk.dir=d.dir||'';
+        this.toast('备份设置已保存');
+      }catch(e){ this.bk.err='网络错误：'+e.message; }
+      finally{ this.bk.busy=false; }
+    },
+    async manualBackup(){
+      this.bk.busy=true; this.bk.err='';
+      try{
+        const r = await fetch('/api/backup/create',{method:'POST'});
+        const d = await r.json().catch(()=>({}));
+        if(!r.ok){ this.bk.err=d.error||'备份失败'; return; }
+        this.toast('备份完成：'+d.name);
+        await this.loadSettings();
+      }catch(e){ this.bk.err='网络错误：'+e.message; }
+      finally{ this.bk.busy=false; }
+    },
+    async delBackup(name){
+      if(!confirm('删除备份 '+name+'？')) return;
+      try{
+        const r = await fetch('/api/backup/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
+        const d = await r.json().catch(()=>({}));
+        if(!r.ok){ this.toast(d.error||'删除失败', true); return; }
+        this.toast('已删除 '+name);
+        await this.loadSettings();
+      }catch(e){ this.toast(e.message, true); }
     },
     toast(text, bad){
       const id=++this._toastId;

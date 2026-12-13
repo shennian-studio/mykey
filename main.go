@@ -47,7 +47,7 @@ func main() {
 			runTUI()
 			return
 		}
-		fmt.Fprintln(os.Stderr, "用法: mykey [init|tui|web|get|set|list|del|token|audit] ...")
+		fmt.Fprintln(os.Stderr, "用法: mykey [init|tui|web|get|set|list|del|history|rollback|token|audit|backup|mcp] ...")
 		os.Exit(2)
 	}
 	switch args[0] {
@@ -73,6 +73,10 @@ func main() {
 		cmdToken(args[1:])
 	case "audit":
 		cmdAudit(args[1:])
+	case "backup":
+		cmdBackup(args[1:])
+	case "mcp":
+		cmdMCP(args[1:])
 	case "help", "-h", "--help":
 		usage()
 	default:
@@ -99,11 +103,20 @@ func usage() {
 给 AI（不需要主密码，用只读 token）:
   mykey get NAME --token vlt_xxx
   mykey list --json --token vlt_xxx
+  mykey mcp --token vlt_xxx         MCP 只读服务（stdio: get_secret/list_secrets）
 
 令牌（需要主密码）:
   mykey token create --name ai --ttl 7d
   mykey token list
   mykey token revoke ID
+
+备份（需要主密码；总开关/保留/目录在 Web 设置页或下面命令改）:
+  mykey backup                看备份设置（自动开/周期/保留/目录）
+  mykey backup create         立即打一份备份包（库+root.key 成对）
+  mykey backup list           列出备份（时间/大小/类型）
+  mykey backup restore FILE   从备份恢复（覆盖当前库，旧库留 .pre-restore）
+  mykey backup on|off         开/关自动备份
+  mykey backup set --hours 24 --keep 10 [--dir DIR] [--no-root]
 
 其他:
   mykey audit                 看审计日志
@@ -543,6 +556,138 @@ func cmdAudit(args []string) {
 	}
 }
 
+// ---------- backup ----------
+
+func cmdBackup(args []string) {
+	svc, err := openService()
+	if err != nil {
+		fatal(err)
+	}
+	sub := ""
+	if len(args) > 0 {
+		sub = args[0]
+	}
+	switch sub {
+	case "", "show", "settings":
+		st, err := svc.GetBackupSettings()
+		if err != nil {
+			fatal(err)
+		}
+		fmt.Printf("自动备份: %s  间隔: %dh  保留: %d 份  含root.key: %v  目录: %s\n",
+			map[bool]string{true: "开", false: "关"}[st.Enabled], st.IntervalHours, st.Keep, st.IncludeRoot, st.Dir)
+		svc.Close()
+	case "create":
+		if err := unlockWithPassword(svc); err != nil {
+			svc.Close()
+			fatal(err)
+		}
+		info, err := svc.CreateBackup("you", "manual")
+		svc.Close()
+		if err != nil {
+			fatal(err)
+		}
+		fmt.Printf("✅ 已备份 %s (%s, %d 字节)\n", info.Name, info.Path, info.Size)
+	case "list":
+		list, err := svc.ListBackups()
+		svc.Close()
+		if err != nil {
+			fatal(err)
+		}
+		if hasFlag(args, "--json") {
+			b, _ := json.Marshal(list)
+			fmt.Println(string(b))
+			return
+		}
+		for _, b := range list {
+			fmt.Printf("%s  %-8s %8d  %s\n", crypto.FormatTime(b.CreatedAt), b.Kind, b.Size, b.Name)
+		}
+		if len(list) == 0 {
+			fmt.Println("暂无备份")
+		}
+	case "restore":
+		pos := positional(args[1:])
+		if len(pos) < 1 {
+			fmt.Fprintln(os.Stderr, "用法: mykey backup restore FILE.zip")
+			svc.Close()
+			os.Exit(2)
+		}
+		if err := unlockWithPassword(svc); err != nil {
+			svc.Close()
+			fatal(err)
+		}
+		target := pos[0]
+		if !filepath.IsAbs(target) {
+			if abs, err := filepath.Abs(target); err == nil {
+				target = abs
+			}
+		}
+		if err := svc.RestoreBackup(target); err != nil {
+			svc.Close()
+			fatal(err)
+		}
+		svc.Close()
+		fmt.Printf("✅ 已恢复 %s；旧库已留 .pre-restore，请重启 mykey web 后用主密码解锁验证\n", filepath.Base(target))
+	case "on", "off":
+		if err := unlockWithPassword(svc); err != nil {
+			svc.Close()
+			fatal(err)
+		}
+		st, _ := svc.GetBackupSettings()
+		st.Enabled = sub == "on"
+		if _, err := svc.SetBackupSettings(st); err != nil {
+			svc.Close()
+			fatal(err)
+		}
+		_ = svc.DB.Audit("you", "backup.settings", "enabled="+fmt.Sprint(st.Enabled), crypto.NowUnix())
+		svc.Close()
+		fmt.Printf("✅ 自动备份已%s\n", map[bool]string{true: "开启", false: "关闭"}[st.Enabled])
+	case "set":
+		if err := unlockWithPassword(svc); err != nil {
+			svc.Close()
+			fatal(err)
+		}
+		st, _ := svc.GetBackupSettings()
+		if v := flagVal(args, "--hours"); v != "" {
+			var n int
+			fmt.Sscanf(v, "%d", &n)
+			st.IntervalHours = n
+		}
+		if v := flagVal(args, "--keep"); v != "" {
+			var n int
+			fmt.Sscanf(v, "%d", &n)
+			st.Keep = n
+		}
+		if v := flagVal(args, "--dir"); v != "" {
+			st.Dir = v
+		}
+		if hasFlag(args, "--no-root") {
+			st.IncludeRoot = false
+		}
+		if hasFlag(args, "--root") {
+			st.IncludeRoot = true
+		}
+		if hasFlag(args, "--on") {
+			st.Enabled = true
+		}
+		if hasFlag(args, "--off") {
+			st.Enabled = false
+		}
+		out, err := svc.SetBackupSettings(st)
+		if err != nil {
+			svc.Close()
+			fatal(err)
+		}
+		_ = svc.DB.Audit("you", "backup.settings", fmt.Sprintf("interval=%dh keep=%d dir=%s", out.IntervalHours, out.Keep, out.Dir), crypto.NowUnix())
+		svc.Close()
+		fmt.Printf("✅ 备份设置已保存: %s 间隔%dh 保留%d份 含root=%v 目录=%s\n",
+			map[bool]string{true: "开", false: "关"}[out.Enabled], out.IntervalHours, out.Keep, out.IncludeRoot, out.Dir)
+	default:
+		fmt.Fprintf(os.Stderr, "未知 backup 子命令: %s（create|list|restore|on|off|set|show）\n", sub)
+		svc.Close()
+		os.Exit(2)
+	}
+}
+
 // ---------- Web ----------
 
 func cmdWeb(args []string) {
@@ -829,6 +974,113 @@ func cmdWeb(args []string) {
 		}
 		_ = svc.DB.Audit("token:"+t.Name, "get", name, crypto.NowUnix())
 		writeJSON(w, map[string]any{"name": name, "value": v})
+	})
+
+	// 备份设置与操作（需解锁；下载走独立 GET 带文件名）
+	mux.HandleFunc("/api/backup/settings", func(w http.ResponseWriter, r *http.Request) {
+		if !svc.Unlocked() {
+			writeErr(w, 401, "未解锁")
+			return
+		}
+		switch r.Method {
+		case "GET":
+			st, err := svc.GetBackupSettings()
+			if err != nil {
+				writeErr(w, 500, err.Error())
+				return
+			}
+			writeJSON(w, st)
+		case "POST":
+			var req mykey.BackupSettings
+			if err := decodeJSON(r, &req); err != nil {
+				writeErr(w, 400, "请求格式错误")
+				return
+			}
+			out, err := svc.SetBackupSettings(req)
+			if err != nil {
+				writeErr(w, 500, err.Error())
+				return
+			}
+			_ = svc.DB.Audit("you(web)", "backup.settings", fmt.Sprintf("enabled=%v interval=%dh keep=%d dir=%s", out.Enabled, out.IntervalHours, out.Keep, out.Dir), crypto.NowUnix())
+			writeJSON(w, out)
+		default:
+			writeErr(w, 405, "method not allowed")
+		}
+	})
+	mux.HandleFunc("/api/backup/list", func(w http.ResponseWriter, r *http.Request) {
+		if !svc.Unlocked() {
+			writeErr(w, 401, "未解锁")
+			return
+		}
+		if r.Method != "GET" {
+			writeErr(w, 405, "method not allowed")
+			return
+		}
+		list, err := svc.ListBackups()
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, list)
+	})
+	mux.HandleFunc("/api/backup/create", func(w http.ResponseWriter, r *http.Request) {
+		if !svc.Unlocked() {
+			writeErr(w, 401, "未解锁")
+			return
+		}
+		if r.Method != "POST" {
+			writeErr(w, 405, "method not allowed")
+			return
+		}
+		info, err := svc.CreateBackup("you(web)", "manual")
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, info)
+	})
+	mux.HandleFunc("/api/backup/download", func(w http.ResponseWriter, r *http.Request) {
+		if !svc.Unlocked() {
+			writeErr(w, 401, "未解锁")
+			return
+		}
+		name := r.URL.Query().Get("name")
+		if name == "" {
+			writeErr(w, 400, "name 不能为空")
+			return
+		}
+		b, _, err := svc.ReadBackup(name)
+		if err != nil {
+			writeErr(w, 404, "未找到备份")
+			return
+		}
+		clean := filepath.Base(name)
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Disposition", "attachment; filename=\""+strings.ReplaceAll(clean, "\"", "")+"\"")
+		w.Header().Set("Content-Length", strconv.Itoa(len(b)))
+		_, _ = w.Write(b)
+	})
+	mux.HandleFunc("/api/backup/delete", func(w http.ResponseWriter, r *http.Request) {
+		if !svc.Unlocked() {
+			writeErr(w, 401, "未解锁")
+			return
+		}
+		if r.Method != "POST" {
+			writeErr(w, 405, "method not allowed")
+			return
+		}
+		var req struct {
+			Name string `json:"name"`
+		}
+		if err := decodeJSON(r, &req); err != nil || req.Name == "" {
+			writeErr(w, 400, "name 不能为空")
+			return
+		}
+		if err := svc.DeleteBackup("you(web)", req.Name); err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true})
 	})
 
 	fmt.Printf("🔐 mykey Web: http://%s  (Ctrl+C 停止)\n", addr)

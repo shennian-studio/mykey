@@ -100,3 +100,28 @@ mykey 当前二进制暂未内置 MCP server。已能做的接入只有上面那
 若要做常驻 `mykey mcp`，最小面就是只读两口 + header/token 鉴权 + 审计，
 不要为了“方便”加写口——只读正是它的安全设计。
 
+
+### MCP：`mykey mcp`（stdio 只读）
+
+二进制内置极小 MCP（JSON-RPC over stdio），工具面只有两口：
+
+- `list_secrets{}` — 列元信息（不含值）
+- `get_secret{name}` — 按全名取值（只读）
+
+```bash
+mykey token create --name agent --ttl 30d   # 拿到 vlt_… 后保存好
+mykey mcp --token vlt_…                     # 或 VAULT_TOKEN / MYKEY_TOKEN 环境变量
+```
+
+agent 侧配 MCP 时 command=`mykey`、args=`["mcp","--token","vlt_…"]` 即可；
+连上后先 `initialize` → `tools/list` → `tools/call`。
+每次调用都会重验 token（吊销立刻失效），读写都进审计（actor=`token:<名>`）。
+无 token 启动只适合本机自用；对外请务必带 token。
+
+### 备份
+
+- 设置页（`04 设置`）或 CLI：`mykey backup on|off|set --hours 24 --keep 10 [--dir DIR] [--no-root]`
+- 手动：`mykey backup create`；列表：`mykey backup list`
+- 恢复：`mykey backup restore <包.zip>`（覆盖当前库，旧库留 `.pre-restore`，后重启 Web 解锁验证）
+- 包内含库 + root.key（可关），自动备份在解锁使用时顺带触发（Web 列表动作处）
+

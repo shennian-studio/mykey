@@ -35,6 +35,17 @@ func Open(path string) (*DB, error) {
 
 func (d *DB) Close() error { return d.sql.Close() }
 
+// Checkpoint 把 WAL 落盘到主库（备份/恢复前用，避免拷到旧主库丢未落盘写）。
+func (d *DB) Checkpoint() (bool, error) {
+	var mode, pages, ckpt string
+	// PRAGMA wal_checkpoint(TRUNCATE) 返回 busy, log pages, checkpointed pages
+	err := d.sql.QueryRow(`PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&mode, &pages, &ckpt)
+	if err != nil {
+		return false, err
+	}
+	return mode != "", nil
+}
+
 // Init 建表（幂等）。
 func (d *DB) Init() error {
 	stmts := []string{
