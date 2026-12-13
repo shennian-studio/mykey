@@ -640,6 +640,7 @@ func cmdWeb(args []string) {
 						<span class="secret-note" title="%s">%s</span>
 					</div>
 					<div class="secret-actions">
+						<button type="button" class="hist-link" data-act="hist" data-full="%s" title="版本历史">历史</button>
 						<button type="button" class="row-menu-btn" data-act="menu" data-full="%s" aria-label="更多操作" title="更多">⋯</button>
 					</div>
 				</div>
@@ -653,7 +654,7 @@ func cmdWeb(args []string) {
 				html.EscapeString(crypto.FormatTime(s.UpdatedAt)),
 				html.EscapeString(s.Note),
 				html.EscapeString(s.Note),
-				html.EscapeString(s.FullName()))
+				html.EscapeString(s.FullName()), html.EscapeString(s.FullName()))
 		}
 		// 追加式分页的终页标记交给前端；这里同时输出总数供 header 以外读取
 		fmt.Fprintf(w, `<template id="pg-meta" data-total="%d" data-page="%d" data-per-page="%d"></template>`, total, page, perPage)
