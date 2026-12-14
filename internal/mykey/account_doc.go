@@ -249,6 +249,34 @@ func (s *Service) UpsertAccountItem(actor, site, accountLabel, account, itemName
 	return s.saveAccountDoc(actor, acct, doc)
 }
 
+// RenameDocItem 重命名条目：站点/账号标签/条目 → 新名，值、类型、备注不动。
+func (s *Service) RenameDocItem(actor, fullName, newName string) error {
+	if !s.Unlocked() {
+		return errors.New("未解锁")
+	}
+	newName = strings.TrimSpace(newName)
+	if newName == "" {
+		return errors.New("条目名不能为空")
+	}
+	if strings.Contains(newName, "/") {
+		return errors.New("条目名不能包含斜杠 /")
+	}
+	doc, item, acct, err := s.findItem(fullName, true)
+	if err != nil {
+		return err
+	}
+	if item.Name == newName {
+		return nil
+	}
+	for i := range doc.Items {
+		if doc.Items[i].Name == newName {
+			return fmt.Errorf("同名条目已存在：%s", newName)
+		}
+	}
+	item.Name = newName
+	return s.saveAccountDocAction(actor, acct, doc, "rename")
+}
+
 // GetAccountItemValue 取一条值（useYou=true 主密码路径；false 服务路径）。
 // fullName 为“站点/条目”（账号标签为空）或“站点/账号标签/条目”。
 func (s *Service) GetAccountItemValue(fullName string, useYou bool) (string, error) {
