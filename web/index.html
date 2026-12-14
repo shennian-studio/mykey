@@ -89,7 +89,7 @@
   .list-section .sec-head{flex:0 0 auto}
   .list-section .toolbar{flex:0 0 auto}
   .list-section .pager{flex:0 0 auto;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
-  /* 存入页：表单在剩余空间垂直居中，不再贴顶留一片空白 */
+  /* 导入页：内容在剩余空间垂直居中 */
   .store-section{flex:1 1 auto;display:flex;flex-direction:column;justify-content:center;min-height:0;margin-bottom:0}
   #secretList{flex:1 1 auto;min-height:180px;overflow-y:auto;padding-right:6px;scrollbar-gutter:stable}
   #secretList::-webkit-scrollbar{width:8px}
@@ -323,7 +323,7 @@
   <div class="bar">
     <div class="wordmark">My<span class="k">Key</span></div>
     <nav class="topnav" id="topnav" hidden>
-      <a href="#/store" id="navStore">01 存入</a>
+      <a href="#/store" id="navStore">01 导入</a>
       <a href="#/list" id="navList">02 全部</a>
       <a href="#/fav" id="navFav">03 收藏</a>
       <a href="#/settings" id="navSettings">04 设置</a>
@@ -359,66 +359,41 @@
 
   <template x-if="unlocked">
     <div class="app-shell">
-      <!-- 存入页（页内路由 #/store） -->
+      <!-- 导入页（页内路由 #/store）：第一页改批量导入 -->
       <section class="store-section" x-show="route==='store'" x-cloak>
         <div class="sec-head">
-          <span class="sec-no">01</span>
-          <h2 x-text="editing ? '修改密钥' : '存入密钥'"></h2>
-          <span class="hint" x-show="editing">
-            <button type="button" class="btn btn-text dimbtn" @click="resetForm()">取消修改</button>
-          </span>
+          <span class="sec-no">01</span><h2>批量导入</h2>
+          <span class="hint"><button type="button" class="btn btn-text dimbtn" @click="openKeys()" title="快捷键说明 (?)">快捷键 ?</button></span>
         </div>
-        <form @submit.prevent="save()">
-          <div class="row" style="align-items:end">
-            <div style="flex:2"><label>名称</label><input x-model="form.name" placeholder="如 cloudflare（同组可同名）"></div>
-            <div><label>站点</label><input x-model="form.group" placeholder="如 github"></div>
-            <div><label>类型</label>
-              <select x-model="form.kind">
-                <option value="apikey">apikey</option>
-                <option value="password">password</option>
-                <option value="token">token</option>
-                <option value="ssh_key">ssh_key</option>
-                <option value="cert">cert</option>
-                <option value="conn">conn</option>
-                <option value="secret">secret</option>
-              </select>
-            </div>
-            <div><label>账号标签</label><input x-model="form.accountLabel" placeholder="可空，如 chentianxiong123"></div>
-            <div><label>登录账号</label><input x-model="form.account" placeholder="可空，如邮箱或用户名"></div>
-            <div><label>备注</label><input x-model="form.note" placeholder="可选"></div>
+        <p class="dim" style="margin:4px 0 14px">一行一条，格式：<code class="mono">站点|账号标签|条目名|类型|值</code>（账号标签可空，用两个竖线）；或 JSON 数组。用 <code class="mono">站点/条目</code>、<code class="mono">站点/账号标签/条目</code> 也行。批量导入只新增/覆盖同名条目，不猜名称。</p>
+        <form @submit.prevent="doImport()">
+          <label>导入内容</label>
+          <textarea id="importText" x-model="imp.text" rows="10" class="mono" placeholder="github|chentianxiong123|token|token|粘贴密钥值" style="width:100%;background:var(--paper2);color:var(--ink);border:1px solid var(--line2);border-radius:3px;padding:10px"></textarea>
+          <div class="row" style="margin-top:10px;align-items:end">
+            <div style="flex:2"><label>文件（可选，读取到上方文本框）</label><input type="file" accept=".txt,.json,.csv" @change="importFile($event)"></div>
+            <button type="button" class="btn" @click="parseImportPreview()">解析预览</button>
+            <button type="submit" class="btn btn-primary narrow" :disabled="imp.busy || !imp.text" x-text="imp.busy ? '导入中…' : '开始导入'"></button>
           </div>
-          <div class="row" style="margin-top:14px;align-items:end">
-            <div style="flex:3"><label>值</label><input :type="showVal ? 'text' : 'password'" x-model="form.value" placeholder="粘贴密钥"></div>
-            <button type="button" class="btn narrow" @click="showVal=!showVal" x-text="showVal ? '隐藏' : '显示'"></button>
-            <button type="submit" class="btn btn-primary narrow" :disabled="busy || !form.name || !form.value" x-text="busy ? '保存中…' : (editing ? '更新' : '存入')"></button>
-          </div>
-          <div class="gen-row">
-            <button type="button" class="btn" @click="gen.on=!gen.on" x-text="gen.on ? '收起生成器' : '生成随机值'"></button>
-            <button type="button" class="btn" @click="openKeys()" title="快捷键说明 (?)">快捷键 ?</button>
-            <span class="dim" x-show="form.value" x-text="strengthText()"></span>
-          </div>
-          <div x-show="gen.on" x-cloak>
-            <div class="checkrow">
-              <label><input type="checkbox" x-model="gen.lower"> 小写</label>
-              <label><input type="checkbox" x-model="gen.upper"> 大写</label>
-              <label><input type="checkbox" x-model="gen.digits"> 数字</label>
-              <label><input type="checkbox" x-model="gen.symbols"> 符号</label>
-              <label>长度 <input type="number" min="8" max="128" step="1" x-model.number="gen.len" style="width:72px"></label>
-            </div>
-            <div class="row" style="margin-top:10px;align-items:end">
-              <div style="flex:3"><input class="mono" x-model="gen.value" readonly placeholder="生成结果将出现在这里"></div>
-              <button type="button" class="btn narrow" @click="genValue()">生成</button>
-              <button type="button" class="btn narrow" :disabled="!gen.value" @click="useGen()">填入值框</button>
+          <p class="err" x-show="imp.err" x-text="imp.err"></p>
+          <div x-show="imp.lines.length" x-cloak style="margin-top:14px">
+            <p class="dim" x-text="imp.summary"></p>
+            <div style="max-height:240px;overflow:auto;border:1px solid var(--line)">
+              <template x-for="(ln,i) in imp.lines" :key="i">
+                <div class="row" style="padding:4px 8px;border-bottom:1px solid var(--line);align-items:center">
+                  <span class="mono" style="flex:1" x-text="ln.full"></span>
+                  <span class="dim" x-text="ln.kind"></span>
+                  <span :class="ln.ok ? 'chip' : 'chip chip-ver'" x-text="ln.ok ? '就绪' : ln.err"></span>
+                </div>
+              </template>
             </div>
           </div>
-          <div class="strength" x-show="form.value"><div :style="'width:'+strengthPct()+'%;background:'+strengthColor()"></div></div>
+          <p class="dim" x-show="imp.done" x-text="imp.done"></p>
         </form>
-
       </section>
 
       <!-- 全部密钥页（页内路由 #/list）：头部+搜索+分页固定，只有列表体滚动 -->
       <section class="list-section" x-show="route==='list'" x-cloak>
-        <div class="sec-head"><span class="sec-no">02</span><h2>全部密钥</h2><span class="hint"><button type="button" class="btn btn-text dimbtn" @click="openKeys()" title="快捷键说明 (?)">快捷键 ?</button></span></div>
+        <div class="sec-head"><span class="sec-no">02</span><h2>全部密钥</h2><span class="hint"><button type="button" class="btn btn-primary" @click="openStoreModal()">+ 存入密钥</button> <button type="button" class="btn btn-text dimbtn" @click="openKeys()" title="快捷键说明 (?)">快捷键 ?</button></span></div>
         <div class="list-layout" :class="{'side-collapsed': !sideOpen}">
           <aside class="side-panel" x-show="tree.length">
             <div class="side-toggle-row"><button type="button" class="side-toggle" @click="sideOpen=!sideOpen" x-text="sideOpen ? '‹ 收起' : '› 分组'" :title="sideOpen ? '收起分组' : '展开分组'"></button></div>
@@ -612,6 +587,61 @@
     </div>
   </template>
 
+  <!-- 单条存入弹窗（第二页「全部密钥」页的入口；不跳页） -->
+  <template x-teleport="body">
+    <div class="modal-back" x-show="storeModal.open" x-cloak @keydown.escape.window="closeStoreModal()">
+      <div class="modal" @click.outside="closeStoreModal()">
+        <h3 x-text="editing ? '修改密钥' : '存入密钥'"></h3>
+        <span class="hint" x-show="editing"><button type="button" class="btn btn-text dimbtn" @click="resetForm()">取消修改</button></span>
+<form @submit.prevent="save()">
+          <div class="row" style="align-items:end">
+            <div style="flex:2"><label>名称</label><input x-model="form.name" placeholder="如 cloudflare（同组可同名）"></div>
+            <div><label>站点</label><input x-model="form.group" placeholder="如 github"></div>
+            <div><label>类型</label>
+              <select x-model="form.kind">
+                <option value="apikey">apikey</option>
+                <option value="password">password</option>
+                <option value="token">token</option>
+                <option value="ssh_key">ssh_key</option>
+                <option value="cert">cert</option>
+                <option value="conn">conn</option>
+                <option value="secret">secret</option>
+              </select>
+            </div>
+            <div><label>账号标签</label><input x-model="form.accountLabel" placeholder="可空，如 chentianxiong123"></div>
+            <div><label>登录账号</label><input x-model="form.account" placeholder="可空，如邮箱或用户名"></div>
+            <div><label>备注</label><input x-model="form.note" placeholder="可选"></div>
+          </div>
+          <div class="row" style="margin-top:14px;align-items:end">
+            <div style="flex:3"><label>值</label><input :type="showVal ? 'text' : 'password'" x-model="form.value" placeholder="粘贴密钥"></div>
+            <button type="button" class="btn narrow" @click="showVal=!showVal" x-text="showVal ? '隐藏' : '显示'"></button>
+            <button type="submit" class="btn btn-primary narrow" :disabled="busy || !form.name || !form.value" x-text="busy ? '保存中…' : (editing ? '更新' : '存入')"></button>
+          </div>
+          <div class="gen-row">
+            <button type="button" class="btn" @click="gen.on=!gen.on" x-text="gen.on ? '收起生成器' : '生成随机值'"></button>
+            <button type="button" class="btn" @click="openKeys()" title="快捷键说明 (?)">快捷键 ?</button>
+            <span class="dim" x-show="form.value" x-text="strengthText()"></span>
+          </div>
+          <div x-show="gen.on" x-cloak>
+            <div class="checkrow">
+              <label><input type="checkbox" x-model="gen.lower"> 小写</label>
+              <label><input type="checkbox" x-model="gen.upper"> 大写</label>
+              <label><input type="checkbox" x-model="gen.digits"> 数字</label>
+              <label><input type="checkbox" x-model="gen.symbols"> 符号</label>
+              <label>长度 <input type="number" min="8" max="128" step="1" x-model.number="gen.len" style="width:72px"></label>
+            </div>
+            <div class="row" style="margin-top:10px;align-items:end">
+              <div style="flex:3"><input class="mono" x-model="gen.value" readonly placeholder="生成结果将出现在这里"></div>
+              <button type="button" class="btn narrow" @click="genValue()">生成</button>
+              <button type="button" class="btn narrow" :disabled="!gen.value" @click="useGen()">填入值框</button>
+            </div>
+          </div>
+          <div class="strength" x-show="form.value"><div :style="'width:'+strengthPct()+'%;background:'+strengthColor()"></div></div>
+        </form>
+      </div>
+    </div>
+  </template>
+
   <!-- 历史 / 回滚 -->
   <template x-teleport="body">
     <div class="modal-back" x-show="modal.hist.open" x-cloak @keydown.escape.window="closeModal('hist')">
@@ -689,7 +719,7 @@
       <div class="modal" @click.outside="keysOpen=false">
         <h3>快捷键</h3>
         <table class="kbd-table">
-          <tr><td>/</td><td>聚焦列表搜索（不在存入页时先切到全部页）</td></tr>
+          <tr><td>/</td><td>聚焦列表搜索（不在全部页时先切过去）</td></tr>
           <tr><td>1 / 2 / 3 / 4</td><td>切到存入 / 全部 / 收藏 / 设置页</td></tr>
           <tr><td>j / k 或 ↓ / ↑</td><td>在列表中移动焦点行</td></tr>
           <tr><td>Enter</td><td>打开聚焦行的详情抽屉</td></tr>
@@ -787,6 +817,8 @@ function mykeyApp(){
     drawer:{open:false,title:'',sub:'',group:'',kind:'',version:0,pinned:false,accountLabel:'',account:'',note:'',updated_at:0,value:''},
     rowMenu:{open:false, full:'', x:0, y:0, pinned:false},
     editModal:{open:false, full:'', name:'', group:'', kind:'apikey', accountLabel:'', account:'', note:'', value:'', show:false, busy:false, err:''},
+    storeModal:{open:false},
+    imp:{text:'', busy:false, err:'', lines:[], summary:'', done:''},
     keysOpen:false, kbdIdx:-1,
     gen:{on:false, lower:true, upper:true, digits:true, symbols:true, len:24, value:''},
     form:{name:'',group:'',kind:'apikey',accountLabel:'',account:'',note:'',value:''},
@@ -835,7 +867,7 @@ function mykeyApp(){
       }catch(e){ this.errText='网络错误：'+e.message; }
       finally{ this.busy=false; }
     },
-    /* ---- 页内 hash 路由：#/store 与 #/list，列表状态(page/per_page/q)一并入哈希 ---- */
+    /* ---- 页内 hash 路由：#/store(导入) 与 #/list，列表状态(page/per_page/q)一并入哈希 ---- */
     parseHash(){
       const h=(location.hash||'').replace(/^#\/?/,'');
       const [path,qs]=(h||'store').split('?');
@@ -1155,9 +1187,9 @@ function mykeyApp(){
       this.form.name=hit.name||''; this.form.group=hit.site||''; this.form.kind=(hit.kind==='api_key'?'apikey':(hit.kind||'apikey'));
       this.form.accountLabel=hit.account_label||''; this.form.account=hit.account||hit.email||hit.username||''; this.form.note=hit.note||'';
       this.editing = true; this.showVal = true;
-      this.navigate('store');
+      this.openStoreModal();
       this.$nextTick(()=>{ const nm=document.querySelector('input[x-model="form.name"]'); if(nm){ nm.focus(); nm.select(); } });
-      this.toast('已填入上方表单，改完点“更新”');
+      this.toast('已填入表单，改完点“更新”');
     },
     async editSecret(full){
       // 弹窗编辑：先从列表元信息取得 site/account_label/item，绝不从 full_name 反拆。
@@ -1219,11 +1251,114 @@ function mykeyApp(){
           try{ await fetch('/api/secrets/'+encodeURIComponent(oldFull),{method:'DELETE'}); }catch(e){}
         }
         this.resetForm();
+        this.closeStoreModal();
         if(this.route==='fav'){ this.refreshFav(); }
         else if(this.route==='list'){ this.refreshList(); }
-        else { this.navigate('list'); }
       }catch(e){ this.toast('网络错误：'+e.message, true); }
       finally{ this.busy=false; }
+    },
+
+    openStoreModal(){
+      this.storeModal.open=true;
+      this.$nextTick(()=>{ const el=document.querySelector('.modal input[x-model="form.name"]'); if(el){ el.focus(); } });
+    },
+    closeStoreModal(){
+      this.storeModal.open=false;
+      this.resetForm();
+    },
+    importFile(ev){
+      const f=ev.target.files && ev.target.files[0]; if(!f) return;
+      const r=new FileReader();
+      r.onload=()=>{ this.imp.text=String(r.result||''); this.imp.err=''; this.imp.lines=[]; this.imp.summary=''; this.imp.done=''; this.parseImportPreview(); };
+      r.readAsText(f);
+    },
+    parseImportLine(raw){
+      const t=String(raw||'').trim(); if(!t) return null;
+      if(t.startsWith('{') && t.endsWith('}')){
+        try{
+          const o=JSON.parse(t);
+          const site=(o.site||o.group||'').trim();
+          const label=(o.account_label||o.label||'').trim();
+          const name=(o.name||'').trim();
+          if(!site||!name) return {full:'(无效)', kind:'', ok:false, err:'缺站点或条目名'};
+          return {site, label, name, kind:(o.kind||'secret'), value:String(o.value??''), note:(o.note||''), ok:!!String(o.value??''), err:String(o.value??'')?'':'缺值', full:[site,label,name].filter(Boolean).join('/')};
+        }catch(e){ return {full:t.slice(0,60), kind:'', ok:false, err:'JSON解析失败'}; }
+      }
+      if(t.includes('|')){
+        const parts=t.split('|').map(x=>x.trim());
+        // 站点|账号标签|条目名|类型|值  (5段)，标签可空则写 站点||条目名|类型|值
+        if(parts.length>=5){
+          const [site,label,name,kind,...rest]=parts; const value=rest.join('|');
+          if(!site||!name) return {full:t.slice(0,60), kind:'', ok:false, err:'缺站点或条目名'};
+          if(site.includes('/')||name.includes('/')) return {full:[site,label,name].filter(Boolean).join('/'), kind, ok:false, err:'站点/条目名不能含 /'};
+          return {site, label, name, kind:(kind||'secret'), value, note:'', ok:!!value, err:value?'':'缺值', full:[site,label,name].filter(Boolean).join('/')};
+        }
+        // 站点/条目名|类型|值 或 站点/账号标签/条目名|类型|值（3段，左侧是全名写法）
+        if(parts.length===3){
+          const segs=parts[0].split('/').map(x=>x.trim()).filter(Boolean);
+          if(segs.length>=2 && segs.length<=3){
+            const site=segs[0], name=segs[segs.length-1], label=segs.length===3?segs[1]:'';
+            return {site, label, name, kind:(parts[1]||'secret'), value:parts[2], note:'', ok:!!parts[2], err:parts[2]?'':'缺值', full:[site,label,name].filter(Boolean).join('/')};
+          }
+        }
+        // 标签空的管道写法 站点|条目名|类型|值（4段）
+        if(parts.length===4){
+          const [site,name,kind,...rest]=parts; const value=rest.join('|');
+          if(!site||!name) return {full:t.slice(0,60), kind:'', ok:false, err:'缺站点或条目名'};
+          if(site.includes('/')||name.includes('/')) return {full:[site,name].join('/'), kind, ok:false, err:'站点/条目名不能含 /'};
+          return {site, label:'', name, kind:(kind||'secret'), value, note:'', ok:!!value, err:value?'':'缺值', full:[site,name].join('/')};
+        }
+      }
+      // 站点/条目名 = 值  或 站点/账号标签/条目名 = 值
+      let left=t, value='';
+      const eq=t.indexOf('='); const pipeEq=t.indexOf('|=');
+      if(pipeEq>=0 && (eq<0||pipeEq<eq)){ left=t.slice(0,pipeEq); value=t.slice(pipeEq+2).trim(); }
+      else if(eq>=0){ left=t.slice(0,eq); value=t.slice(eq+1).trim(); }
+      else if(/\s+/.test(t)){ const sp=t.split(/\s+/); left=sp[0]; value=sp.slice(1).join(' ').trim(); }
+      else { return {full:t.slice(0,60), kind:'', ok:false, err:'格式不识别（应为 站点|标签|条目|类型|值 或 站点/条目=值）'}; }
+      const rawSegs=left.split('/').map(x=>x.trim());
+      const segs=rawSegs.filter(Boolean);
+      // 站点//条目 表示账号标签为空，与 站点/条目 等价
+      if(segs.length<2) return {full:left, kind:'', ok:false, err:'至少写 站点/条目'};
+      if(segs.length>3) return {full:left, kind:'', ok:false, err:'最多 站点/账号标签/条目'};
+      const site=segs[0], name=segs[segs.length-1], label=segs.length===3?segs[1]:'';
+      return {site, label, name, kind:'secret', value, note:'', ok:!!value, err:value?'':'缺值', full:[site,label,name].filter(Boolean).join('/')};
+    },
+    parseImportPreview(){
+      this.imp.err=''; this.imp.done='';
+      const text=(this.imp.text||'').trim();
+      if(!text){ this.imp.lines=[]; this.imp.summary=''; return; }
+      let lines=[];
+      let jsonArr=null;
+      if(text.startsWith('[')){
+        try{ jsonArr=JSON.parse(text); }catch(e){ /* 非纯 JSON 数组时走逐行解析 */ }
+      }
+      if(jsonArr){
+        lines=jsonArr.map(o=>this.parseImportLine(JSON.stringify(o)));
+      } else {
+        lines=text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean).map(l=>this.parseImportLine(l)).filter(Boolean);
+      }
+      this.imp.lines=lines;
+      const ok=lines.filter(l=>l.ok).length;
+      this.imp.summary='共 '+lines.length+' 行，可导入 '+ok+' 行，跳过 '+(lines.length-ok)+' 行';
+    },
+    async doImport(){
+      this.parseImportPreview();
+      if(this.imp.err) return;
+      const todo=this.imp.lines.filter(l=>l.ok);
+      if(!todo.length){ this.toast('没有可导入的行', true); return; }
+      this.imp.busy=true; this.imp.err='';
+      let done=0, failed=0; const fails=[];
+      for(const ln of todo){
+        try{
+          const r=await fetch('/api/secrets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:ln.name, group:ln.site, kind:ln.kind||'secret', account_label:(ln.label||''), account:'', note:(ln.note||''), value:ln.value})});
+          if(r.ok) done++; else { failed++; try{ const d=await r.json(); fails.push(ln.full+': '+(d.error||r.status)); }catch(e){ fails.push(ln.full+': '+r.status); } }
+        }catch(e){ failed++; fails.push(ln.full+': '+e.message); }
+      }
+      this.imp.busy=false;
+      this.imp.done='导入完成：成功 '+done+' 条，失败 '+failed+' 条'+(fails.length?'；'+fails.slice(0,5).join('；'):'');
+      this.toast(this.imp.done, failed>0);
+      if(done>0){ this.imp.text=''; this.imp.lines=[]; this.imp.summary=''; }
     },
     async openView(full){
       this.modal.view = {open:true, title:full, value:''};
