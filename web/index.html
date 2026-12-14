@@ -64,16 +64,10 @@
   .list-section{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;margin-bottom:0}
   /* 全部页：左分组边栏 + 右主区 */
   .list-layout{display:grid;grid-template-columns:196px minmax(0,1fr);gap:22px;flex:1 1 auto;min-height:0;align-items:stretch}
-  .list-layout.side-collapsed{grid-template-columns:40px minmax(0,1fr);gap:14px}
   .side-panel{border-right:1px solid var(--line);padding-right:16px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
-  .side-collapsed .side-panel{padding-right:0;border-right:none;align-items:center}
-  .side-toggle-row{display:flex;align-items:center;justify-content:flex-end;padding:0 2px 6px}
-  .side-toggle{appearance:none;min-width:28px;height:24px;padding:0 8px;border:1px solid var(--line2);border-radius:3px;background:transparent;color:var(--ink2);cursor:pointer;font:12px var(--mono);line-height:1;white-space:nowrap}
   .tree-item .caret{flex:0 0 auto;width:14px;text-align:center;color:var(--dim);font-size:11px}
   .tree-item.parent{cursor:pointer}
   .tree-item.parent.on{background:var(--paper2)}
-  .side-toggle:hover{border-color:var(--accent);color:var(--accent)}
-  .side-rail-label{writing-mode:vertical-rl;font-family:var(--mono);font-size:11px;color:var(--dim);letter-spacing:.1em;padding-top:8px}
   .side-title{font-family:var(--mono);font-size:11.5px;color:var(--dim);letter-spacing:.08em;text-transform:uppercase;padding:2px 10px 8px}
   .side-tree{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-gutter:stable}
   .side-tree::-webkit-scrollbar{width:6px}
@@ -84,7 +78,6 @@
   .list-main .toolbar{flex:0 0 auto}
   .list-main .pager{flex:0 0 auto}
   /* 收藏页无边栏，标题区分 */
-  .fav-empty{padding:40px 4px;color:var(--ink2)}
 
   .list-section .sec-head{flex:0 0 auto}
   .list-section .toolbar{flex:0 0 auto}
@@ -269,7 +262,6 @@
   @media (max-width:900px){
     .list-layout{grid-template-columns:168px minmax(0,1fr);gap:16px}
     .secret-row{grid-template-columns:minmax(150px,1.4fr) 92px 150px minmax(80px,1fr) 132px}
-    .list-layout.side-collapsed{grid-template-columns:40px minmax(0,1fr)}
   }
   /* 手机（≤640）：顶栏两行、边栏横向、行上下结构、分页上下两行 */
   @media (max-width:640px){
@@ -282,11 +274,7 @@
     /* 边栏：手机默认横向 chips（收起态则只剩一行开关） */
     .list-layout{grid-template-columns:1fr !important;gap:10px}
     .side-panel{border-right:none;padding-right:0;max-height:none;overflow:visible}
-    .side-collapsed .side-panel{padding-right:0}
-    .side-collapsed .side-rail-label{display:none}
-    .side-collapsed .side-tree{display:none !important}
-    .side-toggle-row{justify-content:flex-start;padding:0 0 4px}
-    .side-tree{display:flex;flex-wrap:wrap;gap:6px;max-height:132px;overflow-y:auto;padding-bottom:2px}
+      .side-tree{display:flex;flex-wrap:wrap;gap:6px;max-height:132px;overflow-y:auto;padding-bottom:2px}
     .tree-item{width:auto;border:1px solid var(--line2);border-radius:999px;padding:7px 12px !important;min-height:36px}
     .tree-item .tc{margin-left:2px}
     .side-all{border-bottom:1px solid var(--line2)}
@@ -336,8 +324,7 @@
     <nav class="topnav" id="topnav" hidden>
       <a href="#/store" id="navStore">01 导入</a>
       <a href="#/list" id="navList">02 全部</a>
-      <a href="#/fav" id="navFav">03 收藏</a>
-      <a href="#/settings" id="navSettings">04 设置</a>
+      <a href="#/settings" id="navSettings">03 设置</a>
     </nav>
     <span class="status"><button type="button" id="themeBtn" class="theme-btn" aria-label="切换黑白" title="切换黑白"></button><span id="statusDot" class="dot"></span><span id="statusTxt">…</span></span>
   </div>
@@ -411,12 +398,10 @@
       <!-- 全部密钥页（页内路由 #/list）：头部+搜索+分页固定，只有列表体滚动 -->
       <section class="list-section" x-show="route==='list'" x-cloak>
         <div class="sec-head"><span class="sec-no">02</span><h2>全部密钥</h2><span class="hint"><button type="button" class="btn btn-primary" @click="openStoreModal()">+ 存入密钥</button> <button type="button" class="btn btn-text dimbtn" @click="openKeys()" title="快捷键说明 (?)">快捷键 ?</button></span></div>
-        <div class="list-layout" :class="{'side-collapsed': !sideOpen}">
-          <aside class="side-panel" x-show="tree.length">
-            <div class="side-toggle-row"><button type="button" class="side-toggle" @click="sideOpen=!sideOpen" x-text="sideOpen ? '‹ 收起' : '› 分组'" :title="sideOpen ? '收起分组' : '展开分组'"></button></div>
-            <div class="side-title" x-show="sideOpen">分组</div>
-            <div class="side-rail-label" x-show="!sideOpen">分组</div>
-            <div class="side-tree tree-list" x-show="sideOpen">
+        <div class="list-layout">
+          <aside class="side-panel">
+            <div class="side-title">分组</div>
+            <div class="side-tree tree-list">
               <button type="button" class="tree-item side-all" :class="{on: groupFilter===''}" @click="setGroup('')"><span class="tn">全部</span><span class="tc" x-text="total"></span></button>
               <template x-for="t in visibleTree()" :key="t.path">
                 <button type="button" class="tree-item" :class="{on: groupFilter===t.path, parent: t.hasChildren}" :style="'padding-left:'+(10+t.depth*18)+'px'" @click="onTreeClick(t)"><span class="caret" x-show="t.hasChildren" x-text="isExpanded(t.path) ? '▾' : '▸'"></span><span class="tn" x-text="t.label"></span><span class="tc" x-text="t.count"></span></button>
@@ -429,7 +414,7 @@
             <input id="searchInput" :value="query" @input="onQuery($event)" @compositionstart="composing=true" @compositionend="onCompEnd($event)" @keydown.enter="onQueryEnter($event)" placeholder="筛选名称、分组或备注（不跳页）…" autocomplete="off">
             <button type="button" class="search-clear" x-show="query" @click="clearQuery()" title="清除搜索">×</button>
           </div>
-          <button type="button" class="btn fav-toggle" @click="navigate('fav')" title="去收藏页">☆ 收藏页</button>
+          <button type="button" class="btn fav-toggle" :class="{on: pinnedOnly}" @click="toggleFavFilter()" :title="pinnedOnly ? '取消仅看收藏' : '仅显示收藏'" x-text="pinnedOnly ? '★ 仅收藏' : '☆ 仅收藏'"></button>
           <span class="flt-tag" x-show="groupFilter"><span x-text="groupFilter"></span><button type="button" class="flt-x" @click="setGroup('')" title="清除分组筛选">×</button></span>
           <label class="dim" style="display:inline-flex;align-items:center;gap:6px;margin:0">排序
             <select x-model="sortBy" @change="setSort()" style="width:auto;height:38px">
@@ -467,47 +452,9 @@
           </div>
         </div>
       </section>
-      <!-- 收藏页（页内路由 #/fav）：无边栏，只看收藏，独立搜索/分页 -->
-      <section class="list-section" x-show="route==='fav'" x-cloak>
-        <div class="sec-head"><span class="sec-no">03</span><h2>收藏</h2><span class="hint"><button type="button" class="btn btn-text dimbtn" @click="openKeys()" title="快捷键说明 (?)">快捷键 ?</button></span></div>
-        <div class="toolbar">
-          <div class="searchbox" style="flex:1;min-width:220px;position:relative">
-            <input id="favSearchInput" :value="favQuery" @input="onFavQuery($event)" @compositionstart="favComposing=true" @compositionend="onFavCompEnd($event)" @keydown.enter="onFavQueryEnter($event)" placeholder="筛选收藏（不跳页）…" autocomplete="off">
-            <button type="button" class="search-clear" x-show="favQuery" @click="clearFavQuery()" title="清除搜索">×</button>
-          </div>
-          <label class="dim" style="display:inline-flex;align-items:center;gap:6px;margin:0">排序
-            <select x-model="favSortBy" @change="setFavSort()" style="width:auto;height:38px">
-              <option value="">名称（分组）</option><option value="name">名称</option><option value="updated">最近更新</option><option value="created">最近创建</option>
-            </select>
-          </label>
-          <button type="button" class="btn push" @click="refreshFav()">刷新</button>
-          <span class="htmx-indicator dim" x-show="favLoading">加载中…</span>
-        </div>
-        <div id="favList" @click="onRowClick($event)"></div>
-        <div class="pager" x-show="favTotal>0">
-          <span class="pg-group pg-left">
-            <button type="button" class="btn" :disabled="favPage<=1 || favLoading" @click="goFavPage(1)">第一页</button>
-            <button type="button" class="btn" :disabled="favPage<=1 || favLoading" @click="goFavPage(favPage-1)">上一页</button>
-            <button type="button" class="btn" :disabled="!favHasNext || favLoading" @click="goFavPage(favPage+1)">下一页</button>
-            <button type="button" class="btn" :disabled="!favHasNext || favLoading" @click="goFavPage(favLastPage())">末页</button>
-          </span>
-          <span class="pg-mid"><span class="info" x-text="favPagerText()"></span>
-            <span class="jump-wrap"><label class="dim" style="margin:0">跳到</label><input type="number" min="1" class="jump-input" :placeholder="favPage" @keydown.enter="jumpFavTo($event)" :disabled="favLoading"><span class="dim">页</span></span>
-          </span>
-          <span class="pg-group pg-right">
-            <label class="dim">每页
-              <select x-model.number="favPerPage" @change="setFavPerPage()">
-                <option value="20">20</option><option value="50">50</option><option value="100">100</option><option value="200">200</option>
-              </select>
-            </label>
-          </span>
-        </div>
-        <div class="fav-empty" x-show="favLoaded && favTotal===0"><p>还没有收藏，去「全部」页点某行的「收藏」。</p></div>
-      </section>
-
       <!-- 设置页（页内路由 #/settings）：备份开关在此 -->
       <section class="settings-section" x-show="route==='settings'" x-cloak>
-        <div class="sec-head"><span class="sec-no">04</span><h2>设置</h2></div>
+        <div class="sec-head"><span class="sec-no">03</span><h2>设置</h2></div>
 
         <div class="set-block">
           <h3>备份</h3>
@@ -814,8 +761,7 @@
     if(!d.unlocked) return;
     if(e.key==='1'){ d.navigate('store'); return; }
     if(e.key==='2'){ d.navigate('list'); return; }
-    if(e.key==='3'){ d.navigate('fav'); return; }
-    if(e.key==='4'){ d.navigate('settings'); return; }
+    if(e.key==='3'){ d.navigate('settings'); return; }
     if(d.route!=='list') return;
     if(e.key==='j'||e.key==='ArrowDown'){ e.preventDefault(); d.moveKbd(1); }
     else if(e.key==='k'||e.key==='ArrowUp'){ e.preventDefault(); d.moveKbd(-1); }
@@ -833,9 +779,7 @@ function mykeyApp(){
     password:'', query:'', showVal:false, editing:false, route:'store',
     page:1, perPage:50, total:0, loading:false, _searchTimer:null, _routeInit:false,
     sortBy:'', groupFilter:'', pinnedOnly:false, tree:[], treeOpen:false, expandedSet:{}, pinnedMap:{}, composing:false,
-    sideOpen:false,
-    favQuery:'', favSortBy:'', favPage:1, favPerPage:50, favTotal:0, favLoading:false, favComposing:false, favLoaded:false, _favTimer:null,
-    bk:{enabled:false, interval_hours:24, keep:10, include_root:true, dir:'', resolved_dir:'', last_auto_at:0, last_manual_at:0, next_auto_at:0, list:[], busy:false, err:'', loaded:false},
+        bk:{enabled:false, interval_hours:24, keep:10, include_root:true, dir:'', resolved_dir:'', last_auto_at:0, last_manual_at:0, next_auto_at:0, list:[], busy:false, err:'', loaded:false},
     drawer:{open:false,title:'',sub:'',group:'',kind:'',version:0,pinned:false,accountLabel:'',account:'',note:'',updated_at:0,value:''},
     rowMenu:{open:false, full:'', x:0, y:0, pinned:false},
     editModal:{open:false, full:'', name:'', group:'', kind:'apikey', accountLabel:'', account:'', note:'', value:'', show:false, busy:false, err:''},
@@ -850,8 +794,6 @@ function mykeyApp(){
     },
     toasts:[], _toastId:0,
     async init(){
-      try{ const so=localStorage.getItem('mykey-sideOpen'); if(so==='1') this.sideOpen=true; else if(so==='0') this.sideOpen=false; else if(window.innerWidth<=640) this.sideOpen=false; }catch(e){}
-      this.$watch('sideOpen', v=>{ try{ localStorage.setItem('mykey-sideOpen', v?'1':'0'); }catch(e){} });
       const r = await fetch('/api/status'); const d = await r.json().catch(()=>({}));
       this.initialized = !!d.initialized; this.unlocked = !!d.unlocked;
       this.setStatus(d);
@@ -867,7 +809,6 @@ function mykeyApp(){
       document.body.addEventListener('htmx:afterSwap', (e)=>{
         const id = e.detail && e.detail.target && e.detail.target.id;
         if(id==='secretList') this.syncPagerFromDom();
-        else if(id==='favList') this.syncFavFromDom();
       });
     },
     setStatus(d){
@@ -897,22 +838,14 @@ function mykeyApp(){
       const route=(path==='list'||path==='')?'list':(path==='store'?'store':'store');
       const page=parseInt(p.get('page')||'1',10);
       const perPage=parseInt(p.get('per_page')||'50',10);
-      return {route: h.startsWith('settings')?'settings':(h.startsWith('fav')?'fav':(h.startsWith('list')?'list':(h.startsWith('store')?'store':route))),
+      return {route: h.startsWith('settings')?'settings':(h.startsWith('list')||h.startsWith('fav')?'list':(h.startsWith('store')?'store':route)),
+              pinnedCompat: h.startsWith('fav'),
               page: isNaN(page)||page<1?1:page,
               perPage: isNaN(perPage)||perPage<1?50:perPage,
               q: p.get('q')||'', sort: p.get('sort')||'', group: p.get('group')||'', pinned: p.get('pinned')==='1'};
     },
     buildHash(route){
       if(route==='settings') return '#/settings';
-      if(route==='fav'){
-        const p=new URLSearchParams();
-        if(this.favPage>1) p.set('page',String(this.favPage));
-        if(this.favPerPage!==50) p.set('per_page',String(this.favPerPage));
-        const q=(this.favQuery||'').trim(); if(q) p.set('q',q);
-        if(this.favSortBy) p.set('sort',this.favSortBy);
-        const qs=p.toString();
-        return '#/fav'+(qs?'?'+qs:'');
-      }
       if(route==='list'){
         const p=new URLSearchParams();
         if(this.page>1) p.set('page',String(this.page));
@@ -929,10 +862,9 @@ function mykeyApp(){
     syncNav(){
       const nav=document.getElementById('topnav');
       if(nav) nav.hidden=!this.unlocked;
-      const aS=document.getElementById('navStore'), aL=document.getElementById('navList'), aF=document.getElementById('navFav'), aSet=document.getElementById('navSettings');
+      const aS=document.getElementById('navStore'), aL=document.getElementById('navList'), aSet=document.getElementById('navSettings');
       if(aS) aS.classList.toggle('on', this.route==='store');
       if(aL) aL.classList.toggle('on', this.route==='list');
-      if(aF) aF.classList.toggle('on', this.route==='fav');
       if(aSet) aSet.classList.toggle('on', this.route==='settings');
     },
     bindRouter(){
@@ -944,31 +876,22 @@ function mykeyApp(){
     navigate(route){
       const target=this.buildHash(route);
       if(location.hash===target){
-        if(route==='fav') this.applyRoute({route, page:this.favPage, perPage:this.favPerPage, q:this.favQuery, sort:this.favSortBy}, false);
-        else if(route==='list') this.applyRoute({route, page:this.page, perPage:this.perPage, q:this.query, sort:this.sortBy, group:this.groupFilter, pinned:this.pinnedOnly}, false);
+        if(route==='list') this.applyRoute({route, page:this.page, perPage:this.perPage, q:this.query, sort:this.sortBy, group:this.groupFilter, pinned:this.pinnedOnly}, false);
         else this.applyRoute({route}, false);
         return;
       }
       location.hash=target;
     },
     applyRoute(r, push){
-      this.route=(r.route==='list'||r.route==='fav'||r.route==='settings')?r.route:'store';
+      this.route=(r.route==='list'||r.route==='settings')?r.route:'store';
       if(r.route==='list'){
         this.page=r.page||1; this.perPage=r.perPage||50;
         if(typeof r.q==='string') this.query=r.q;
-        this.sortBy=r.sort||''; this.groupFilter=r.group||''; this.pinnedOnly=false;
+        this.sortBy=r.sort||''; this.groupFilter=r.group||''; this.pinnedOnly = !!(r.pinned || r.pinnedCompat);
         this.syncNav();
         this.page= this.page<1?1:this.page;
         const el=document.getElementById('secretList'); if(el) el.scrollTop=0;
         this.loadPage();
-      } else if(r.route==='fav'){
-        this.favPage=r.page||1; this.favPerPage=r.perPage||50;
-        if(typeof r.q==='string') this.favQuery=r.q;
-        this.favSortBy=r.sort||'';
-        this.syncNav();
-        this.favPage= this.favPage<1?1:this.favPage;
-        const el=document.getElementById('favList'); if(el) el.scrollTop=0;
-        this.loadFavPage();
       } else if(r.route==='settings'){
         this.syncNav();
         this.loadSettings();
@@ -1006,95 +929,6 @@ function mykeyApp(){
         const p = htmx.ajax('GET', '/partials/secrets?'+params.toString(), {target:'#secretList', swap:'innerHTML'});
         if(p && p.then){ p.then(done).catch(done); } else { setTimeout(done, 300); }
       }catch(e){ this.loading=false; }
-    },
-    loadFavPage(){
-      this.closeRowMenu();
-      const el = document.getElementById('favList'); if(!el || !window.htmx) return;
-      if(this.route!=='fav') return;
-      const params = new URLSearchParams({q:(this.favQuery||'').trim(), group:'', pinned:'1', sort:this.favSortBy||'', page:String(this.favPage), per_page:String(this.favPerPage)});
-      this.favLoading = true;
-      const done = ()=>{ this.favLoading=false; this.favLoaded=true; this.syncFavFromDom(); this.applyFavFilter(); this.markKbd(); };
-      try{
-        const pr = htmx.ajax('GET', '/partials/secrets?'+params.toString(), {target:'#favList', swap:'innerHTML'});
-        if(pr && pr.then){ pr.then(done).catch(done); } else { setTimeout(done, 300); }
-      }catch(e){ this.favLoading=false; }
-    },
-    syncFavFromDom(){
-      const wrap=document.getElementById('favList'); if(!wrap) return;
-      const m=wrap.querySelector('#pg-meta');
-      if(!m) return;
-      const t=parseInt(m.getAttribute('data-total')||'0',10), pg=parseInt(m.getAttribute('data-page')||'1',10), pp=parseInt(m.getAttribute('data-per-page')||String(this.favPerPage),10);
-      if(!isNaN(t)) this.favTotal=t;
-      if(!isNaN(pg)) this.favPage=pg;
-      if(!isNaN(pp) && pp>0) this.favPerPage=pp;
-      // 同步 pinned 状态到共享 map
-      const pm={};
-      wrap.querySelectorAll('.secret-row[data-full]').forEach(r=>{ pm[r.dataset.full]= r.querySelector('.chip-pin') ? true : (this.pinnedMap[r.dataset.full]||false); });
-      this.pinnedMap=Object.assign({}, this.pinnedMap, pm);
-    },
-    get favHasNext(){ return this.favPage*this.favPerPage < this.favTotal; },
-    favLastPage(){ return Math.max(1, Math.ceil(this.favTotal/Math.max(1,this.favPerPage))); },
-    favPagerText(){
-      if(!this.favTotal) return '';
-      const from=(this.favPage-1)*this.favPerPage+1, to=Math.min(this.favTotal, this.favPage*this.favPerPage);
-      return from+'–'+to+' / '+this.favTotal+' 条 · 第 '+this.favPage+'/'+this.favLastPage()+' 页';
-    },
-    goFavPage(p){
-      const lp=this.favLastPage();
-      if(!p||p<1) p=1; if(p>lp) p=lp;
-      this.favPage=p;
-      const el=document.getElementById('favList'); if(el) el.scrollTop=0;
-      this.loadFavPage();
-      this.replaceHash();
-    },
-    setFavPerPage(){ this.favPage=1; this.loadFavPage(); this.replaceHash(); },
-    setFavSort(){ this.favPage=1; this.loadFavPage(); this.replaceHash(); },
-    refreshFav(){ this.favPage=1; this.loadFavPage(); this.replaceHash(); },
-    jumpFavTo(e){
-      const raw=e && e.target ? e.target.value : '';
-      const n=parseInt(raw,10);
-      if(isNaN(n)) return;
-      e.target.value='';
-      this.goFavPage(n);
-    },
-    onFavQuery(e){
-      const v = e && e.target ? e.target.value : this.favQuery;
-      this.favQuery = v;
-      if(this.favComposing) return;
-      this.applyFavFilter();
-    },
-    applyFavFilter(){
-      const q=(this.favQuery||'').trim().toLowerCase();
-      const wrap=document.getElementById('favList'); if(!wrap) return;
-      let any=false;
-      wrap.querySelectorAll('.secret-row[data-full]').forEach(row=>{
-        const hit=!q || (row.dataset.search||'').toLowerCase().includes(q);
-        row.style.display=hit?'':'none'; if(hit) any=true;
-      });
-      wrap.querySelectorAll('.group-head').forEach(h=>{
-        const g=h.dataset.group; let vis=false;
-        wrap.querySelectorAll('.secret-row[data-full]').forEach(r=>{ if((r.dataset.site||'')===g && r.style.display!=='none') vis=true; });
-        h.style.display=vis?'':'none';
-      });
-      const kids=[...wrap.children];
-      kids.forEach((el,i)=>{
-        if(!el.classList.contains('acct-head')) return;
-        let vis=false;
-        for(let j=i+1;j<kids.length;j++){ const n=kids[j]; if(n.classList.contains('acct-head')||n.classList.contains('group-head')) break; if(n.classList.contains('secret-row')&&n.style.display!=='none'){vis=true;break;} }
-        el.style.display=vis?'':'none';
-      });
-      void any;
-    },
-    onFavCompEnd(e){ this.favComposing=false; this.onFavQuery(e); },
-    onFavQueryEnter(e){
-      if(this._favTimer) clearTimeout(this._favTimer);
-      this.favQuery = e && e.target ? e.target.value : this.favQuery;
-      this.applyFavFilter();
-    },
-    clearFavQuery(){
-      this.favQuery='';
-      this.applyFavFilter();
-      this.$nextTick(()=>{ const el=document.getElementById('favSearchInput'); if(el) el.focus(); });
     },
     onQuery(e){
       // 搜索是筛选：直接在已渲染 DOM 上隐藏/显示行，不发请求、不重建 DOM、不动哈希
@@ -1218,8 +1052,9 @@ function mykeyApp(){
       this.applySearchFilter();
       this.toast(g ? ('已筛选分组：'+g) : '已显示全部分组');
     },
-    togglePinned(){
-      this.navigate('fav');
+    toggleFavFilter(){
+      this.pinnedOnly=!this.pinnedOnly;
+      this.page=1; this.loadPage(); this.replaceHash();
     },
     setSort(){ this.page=1; this.loadPage(); this.replaceHash(); },
     get hasNext(){ return this.page*this.perPage < this.total; },
@@ -1294,8 +1129,7 @@ function mykeyApp(){
           // 改名/改组会产生新条目，旧条目需删除（保持一次编辑行为明确）
           try{ await fetch('/api/secrets/'+encodeURIComponent(m.full),{method:'DELETE'}); }catch(e){}
         }
-        if(this.route==='fav') this.refreshFav();
-        else if(this.route==='list') this.refreshList();
+        this.refreshList();
       }catch(e){ m.err='网络错误：'+e.message; }
       finally{ if(this.editModal.open) this.editModal.busy=false; }
     },
@@ -1315,8 +1149,7 @@ function mykeyApp(){
         }
         this.resetForm();
         this.closeStoreModal();
-        if(this.route==='fav'){ this.refreshFav(); }
-        else if(this.route==='list'){ this.refreshList(); }
+        this.refreshList();
       }catch(e){ this.toast('网络错误：'+e.message, true); }
       finally{ this.busy=false; }
     },
