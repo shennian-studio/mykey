@@ -92,6 +92,30 @@ func (d *DB) Init() error {
 			created_at INTEGER NOT NULL,
 			last_used_at INTEGER NOT NULL DEFAULT 0
 		)`,
+		`CREATE TABLE IF NOT EXISTS accounts (
+			id            INTEGER PRIMARY KEY AUTOINCREMENT,
+			site          TEXT NOT NULL DEFAULT '',
+			account_label TEXT NOT NULL DEFAULT '',
+			doc           BLOB NOT NULL,
+			wrapped_you   BLOB NOT NULL,
+			wrapped_svc   BLOB NOT NULL,
+			version       INTEGER NOT NULL DEFAULT 1,
+			pinned        INTEGER NOT NULL DEFAULT 0,
+			created_at    INTEGER NOT NULL,
+			updated_at    INTEGER NOT NULL,
+			UNIQUE(site, account_label)
+		)`,
+		`CREATE TABLE IF NOT EXISTS account_versions (
+			id            INTEGER PRIMARY KEY AUTOINCREMENT,
+			account_id    INTEGER NOT NULL,
+			version       INTEGER NOT NULL,
+			doc           BLOB NOT NULL,
+			wrapped_you   BLOB NOT NULL,
+			wrapped_svc   BLOB NOT NULL,
+			action        TEXT NOT NULL DEFAULT 'set',
+			created_at    INTEGER NOT NULL,
+			UNIQUE(account_id, version)
+		)`,
 		`CREATE TABLE IF NOT EXISTS audit (
 			id         INTEGER PRIMARY KEY AUTOINCREMENT,
 			actor      TEXT NOT NULL,
@@ -140,21 +164,21 @@ func (d *DB) Initialized() (bool, error) {
 // ---------- secrets ----------
 
 type Secret struct {
-	ID         int64
-	Name       string
-	Group      string // 分组（项目/环境，如 cloudflare/prod），空=未分组
+	ID           int64
+	Name         string
+	Group        string // 分组（项目/环境，如 cloudflare/prod），空=未分组
 	Kind         string // 类型：password/apikey/token/ssh_key/cert/conn/secret
 	Site         string // 站点（单词，如 github）；结构：站点 → 账号 → 条目
 	AccountLabel string // 账号标签：可空（不填邮箱/用户名时留空），只是归属分组标签
 	Account      string // 登录标识原文（邮箱/用户名），无登录账号时留空（旧列，兼容保留）
 	Note         string
-	Cipher     []byte
-	WrappedYou []byte
-	WrappedSvc []byte
-	Version    int // 当前版本号（每次修改 +1，从 1 起）
-	Pinned     int
-	CreatedAt  int64
-	UpdatedAt  int64
+	Cipher       []byte
+	WrappedYou   []byte
+	WrappedSvc   []byte
+	Version      int // 当前版本号（每次修改 +1，从 1 起）
+	Pinned       int
+	CreatedAt    int64
+	UpdatedAt    int64
 }
 
 // FullName 组内全名：group 为空时就是 name，否则 group/name。
@@ -204,7 +228,28 @@ func SplitFullName(full string) (group, name string) {
 }
 
 func (d *DB) ListSecrets() ([]Secret, error) {
-	rows, err := d.sql.Query(`SELECT id,name,group_name,kind,site,account_label,account,note,version,pinned,created_at,updated_at FROM secrets ORDER BY pinned DESC, group_name, name`)
+	return d.listSecrets(false)
+}
+
+// ListSecretsWithCiphertext 返回包含密文三件套的旧表行，仅供迁移到账号文档使用。
+// 普通列表只取元信息，避免不必要的密文读取。
+func (d *DB) ListSecretsWithCiphertext() ([]Secret, error) {
+	return d.listSecrets(true)
+}
+
+// CountSecrets 返回旧表记录数。
+func (d *DB) CountSecrets() (int, error) {
+	var n int
+	err := d.sql.QueryRow(`SELECT COUNT(*) FROM secrets`).Scan(&n)
+	return n, err
+}
+
+func (d *DB) listSecrets(withCiphertext bool) ([]Secret, error) {
+	query := `SELECT id,name,group_name,kind,site,account_label,account,note,version,pinned,created_at,updated_at FROM secrets ORDER BY pinned DESC, group_name, name`
+	if withCiphertext {
+		query = `SELECT id,name,group_name,kind,site,account_label,account,note,ciphertext,wrapped_you,wrapped_svc,version,pinned,created_at,updated_at FROM secrets ORDER BY pinned DESC, group_name, name`
+	}
+	rows, err := d.sql.Query(query)
 	if err != nil {
 		return nil, err
 	}
@@ -212,8 +257,14 @@ func (d *DB) ListSecrets() ([]Secret, error) {
 	var out []Secret
 	for rows.Next() {
 		var s Secret
-		if err := rows.Scan(&s.ID, &s.Name, &s.Group, &s.Kind, &s.Site, &s.AccountLabel, &s.Account, &s.Note, &s.Version, &s.Pinned, &s.CreatedAt, &s.UpdatedAt); err != nil {
-			return nil, err
+		if withCiphertext {
+			if err := rows.Scan(&s.ID, &s.Name, &s.Group, &s.Kind, &s.Site, &s.AccountLabel, &s.Account, &s.Note, &s.Cipher, &s.WrappedYou, &s.WrappedSvc, &s.Version, &s.Pinned, &s.CreatedAt, &s.UpdatedAt); err != nil {
+				return nil, err
+			}
+		} else {
+			if err := rows.Scan(&s.ID, &s.Name, &s.Group, &s.Kind, &s.Site, &s.AccountLabel, &s.Account, &s.Note, &s.Version, &s.Pinned, &s.CreatedAt, &s.UpdatedAt); err != nil {
+				return nil, err
+			}
 		}
 		out = append(out, s)
 	}

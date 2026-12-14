@@ -84,14 +84,14 @@ func cmdMCP(args []string) {
 					"inputSchema": map[string]any{
 						"type": "object",
 						"properties": map[string]any{
-							"name": map[string]any{"type": "string", "description": "密钥全名，如 cloudflare/prod/api-key"},
+							"name": map[string]any{"type": "string", "description": "密钥全名，如 github/token 或 github/主账号/token"},
 						},
 						"required": []string{"name"},
 					},
 				},
 				map[string]any{
 					"name":        "list_secrets",
-					"description": "列出全部密钥的元信息（名称/分组/类型/版本），不含密码值。",
+					"description": "列出全部密钥的元信息（站点/账号/条目/类型/版本），不含密码值。",
 					"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
 				},
 			}})
@@ -151,7 +151,7 @@ func callTool(svc *mykey.Service, token, name string, args map[string]any) (stri
 	}
 	switch name {
 	case "list_secrets":
-		secs, err := svc.DB.ListSecrets()
+		secs, err := svc.ListSecretsAsFlat(false)
 		if err != nil {
 			return "list failed: " + err.Error(), true
 		}
@@ -167,8 +167,8 @@ func callTool(svc *mykey.Service, token, name string, args map[string]any) (stri
 				ver = 1
 			}
 			items = append(items, map[string]any{
-				"name": s.Name, "group": s.Group, "full_name": s.FullName(),
-				"kind": s.Kind, "site": s.Site, "account_label": s.AccountLabel, "account": s.Account, "note": s.Note, "version": ver, "pinned": s.IsPinned(),
+				"name": s.Name, "group": s.Site, "full_name": s.FullName(),
+				"kind": s.Kind, "site": s.Site, "account_label": s.AccountLabel, "account": s.AccountDisplay(), "email": s.Email, "username": s.Username, "note": s.Note, "version": ver, "pinned": s.Pinned,
 			})
 		}
 		b, _ := json.Marshal(items)

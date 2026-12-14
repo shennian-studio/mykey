@@ -2,9 +2,10 @@
 
 本地密钥管理器：Go 单二进制，SQLite 存储，AES-256-GCM 信封加密。
 
+- **结构**：站点 → 账号 → 条目；每份账号是一个加密 JSON 文档（SQLite `BLOB`）。
 - **你管理**：主密码解锁 → TUI（`mykey`）或 Web（`mykey web`，`http://127.0.0.1:52015`）
 - **AI 用**：只读 token，不需要你的主密码 —— `mykey get NAME --token vlt_…` / `mykey list --json --token …`
-- **安全**：明文只在内存；每条记录随机 DEK → 两把 KEK（主密码派生 + root key 文件）信封加密；token 只存 SHA-256 哈希，可撤销/过期；全程审计。
+- **安全**：明文只在内存；每份账号文档随机 DEK → 两把 KEK（主密码派生 + root key 文件）信封加密；token 只存 SHA-256 哈希，可撤销/过期；全程审计。
 
 ## 快速开始
 
@@ -13,10 +14,10 @@ go build -o mykey .          # 出单二进制
 ./mykey init                 # 首次设置主密码（进度在 ~/.mykey/）
 ./mykey tui                  # 交互管理（或直接 ./mykey）
 ./mykey web                   # Web 界面
-./mykey set cloudflare cfk_xxx --kind api_key --note "Cloudflare Global Key"
-./mykey get cloudflare        # 取一个（需主密码或 --token）
+./mykey set token cfk_xxx --group cloudflare --kind apikey --account-label main
+./mykey get cloudflare/main/token   # 取一个（需主密码或 --token）
 ./mykey token create --name ai --ttl 7d   # 给 AI 签发只读 token（明文只显示一次）
-VAULT_TOKEN=vlt_xxx ./mykey get cloudflare   # AI 侧：无需主密码
+VAULT_TOKEN=vlt_xxx ./mykey get cloudflare/main/token   # AI 侧：无需主密码
 ```
 
 环境变量：`VAULT_DB`（默认 `~/.mykey/mykey.db`）、`VAULT_ROOT_KEY`（默认 `~/.mykey/root.key`，0600 文件，**务必单独备份，丢了所有密钥不可恢复**）。
@@ -35,8 +36,8 @@ AI 拿只读 token → 服务端用 root key 解 DEK → 值。主密码从不�
 ## 路线图
 
 - [x] 档1：加密存储 + TUI + Web + CLI/JSON + 只读 token + 审计
-- [x] 档2：按项目分组 / 版本化+回滚 / 分页搜索（`mykey run -- cmd` 环境注入未做）
-- [ ] MCP（`mykey mcp`）供 agent 直接调用
+- [x] 档2：账号文档（站点/账号/条目）/ 版本化+回滚 / 分页搜索
+- [x] MCP（`mykey mcp`）供 agent 直接调用
 
 ## 仓库说明
 
@@ -45,16 +46,18 @@ AI 拿只读 token → 服务端用 root key 解 DEK → 值。主密码从不�
 
 ## CLI 参考（已实测）
 
-所有命令均支持 `VAULT_DB` / `VAULT_ROOT_KEY` 环境变量改路径。`NAME` 统一用**清单全名**：
-名称含分组时写完整 `分组/名称`（分组可多级末段即名称，如 `cloudflare/prod/api-key`），
-只给纯名称只找未分组条目，不做模糊匹配。
+所有命令均支持 `VAULT_DB` / `VAULT_ROOT_KEY` 环境变量改路径。`NAME` 统一用**账号文档全名**：
+
+- 账号标签为空：`站点/条目`，如 `github/token`
+- 账号标签非空：`站点/账号标签/条目`，如 `github/chentianxiong123/token`
+- 站点、账号标签和条目名均不得包含 `/`；不自动生成、不补序号、不改用户给出的名称。
 
 | 命令 | 说明 | 需要 |
 |---|---|---|
 | `mykey init` | 首次设置主密码（输两次确认） | — |
-| `mykey set NAME VALUE [--group G] [--kind K] [--note N]` | 新增/更新；NAME 也可直接写 `G/NAME` | 主密码 |
+| `mykey set NAME VALUE [--group SITE] [--account-label LABEL] [--account EMAIL_OR_USER] [--kind K] [--note N]` | 新增/更新账号文档条目 | 主密码 |
 | `mykey get NAME [--json]` | 取值；`--json` 输出 `{"name","value"}` | 主密码或只读 token |
-| `mykey list [--json]` | 列全部元信息（明文）；`--json` 输出数组 | 不解锁即可（带 token 记审计） |
+| `mykey list [--json]` | 列出全部条目元信息；`--json` 输出数组 | 主密码或只读 token |
 | `mykey del NAME` / `delete` | 删除（连历史版本） | 主密码 |
 | `mykey history NAME` | 看版本列表（新→旧，动作+时间） | 主密码 |
 | `mykey rollback NAME --to N` | 回滚到 N，生成新版本 | 主密码 |
@@ -71,35 +74,22 @@ AI 拿只读 token → 服务端用 root key 解 DEK → 值。主密码从不�
 ### 给 agent 的取数法（无需 MCP，先用这一套）
 
 ```bash
-# 1) 先列清单（不需要密码，能看到全名与版本）
+# 1) 先列清单（不需要主密码；能看到全名与版本）
 mykey list --json --token "$VAULT_TOKEN"
 
 # 2) 按全名精确取单个值
-mykey get "cloudflare/prod/api-key" --token "$VAULT_TOKEN"
+mykey get "github/chentianxiong123/token" --token "$VAULT_TOKEN"
 
 # 3) 程序里解析 JSON 更稳
-mykey get "cloudflare/prod/api-key" --token "$VAULT_TOKEN" --json \
+mykey get "github/chentianxiong123/token" --token "$VAULT_TOKEN" --json \
   | python3 -c "import json,sys; print(json.load(sys.stdin)['value'])"
 ```
 
 规则：
 
-- 名字必须用 `--json` 列表里返回的 `full_name`，不要猜（分组多级时少一段就 not found）。
+- 名字必须用 `--json` 列表里返回的 `full_name`，不要猜；账号标签为空时是两段，非空时是三段。
 - 退出码：0 成功；1 业务失败（未找到/密码错/token 无效）；2 用法错误。
 - 值含秘密，输出别回显给用户、别写日志；用完即丢。
-
-### MCP 接入（给支持 MCP 的 agent）
-
-mykey 当前二进制暂未内置 MCP server。已能做的接入只有上面那套 CLI/HTTP。
-给 agent 配 MCP 时直接套一层壳即可（工具参数固定三项）：
-
-- `get_secret{name}` → 调用 `--token` 的 `mykey get <name> --json`，只回 `value`
-- `list_secrets{}` → 调用 `mykey list --json --token …`
-- 写工具**不要提供**；改删签名一律不暴露
-
-若要做常驻 `mykey mcp`，最小面就是只读两口 + header/token 鉴权 + 审计，
-不要为了“方便”加写口——只读正是它的安全设计。
-
 
 ### MCP：`mykey mcp`（stdio 只读）
 

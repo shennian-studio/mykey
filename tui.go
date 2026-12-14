@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"mykey/internal/crypto"
+	"mykey/internal/mykey"
 
 	"golang.org/x/term"
 )
@@ -61,6 +62,14 @@ func decodeJSON(r *http.Request, v any) error {
 	return json.NewDecoder(r.Body).Decode(v)
 }
 
+// itValueAccount 返回账号文档的登录标识（邮箱优先，否则用户名）。
+func itValueAccount(doc *mykey.AccountDoc) string {
+	if doc.Email != "" {
+		return doc.Email
+	}
+	return doc.Username
+}
+
 // ---------- TUI（轻量交互：无需额外 TUI 库，手写行菜单）----------
 
 func runTUI() {
@@ -96,7 +105,7 @@ func runTUI() {
 
 	r := stdinReader
 	for {
-		secs, err := svc.DB.ListSecrets()
+		secs, err := svc.ListSecretsAsFlat(true)
 		if err != nil {
 			fatal(err)
 		}
@@ -104,11 +113,14 @@ func runTUI() {
 		fmt.Printf("┌ MyKey (%d keys) ──────────────────────────────┐\n", len(secs))
 		curGroup := "\x00unset"
 		for i, s := range secs {
-			if s.Group != curGroup {
-				curGroup = s.Group
-				label := s.Group
+			if s.Site != curGroup {
+				curGroup = s.Site
+				label := s.Site
 				if label == "" {
 					label = "（未分组）"
+				}
+				if s.AccountLabel != "" {
+					label += "/" + s.AccountLabel
 				}
 				fmt.Printf("│ [%s]\n", label)
 			}
@@ -160,12 +172,22 @@ func runTUI() {
 				if newVal == "" {
 					continue
 				}
-				sec, _ := svc.DB.GetSecret(name)
-				if err := svc.SetSecretGrouped("you(tui)", sec.Group, sec.Name, sec.Kind, sec.Account, sec.Note, newVal); err != nil {
-					fmt.Println("错误:", err)
-				} else {
-					fmt.Printf("✅ 已更新 %s\n", name)
+				// 编辑保留原站点/账号/类型/备注；文档条目按结构化字段写回。
+				if _, doc, _, derr := svc.GetDocItemValue(name, true); derr == nil {
+					it := doc.FindItem(name[strings.LastIndex(name, "/")+1:])
+					if it == nil {
+						fmt.Println("错误: 未找到条目")
+						continue
+					}
+					acct := itValueAccount(doc)
+					if err := svc.SetSecretFields("you(tui)", doc.Site, doc.Label, acct, it.Name, it.Kind, it.Note, newVal); err != nil {
+						fmt.Println("错误:", err)
+					} else {
+						fmt.Printf("✅ 已更新 %s\n", name)
+					}
+					continue
 				}
+				fmt.Println("错误: 未找到条目")
 			}
 		case "h":
 			name := readLinePrompt("名称: ")
@@ -207,6 +229,10 @@ func runTUI() {
 			_ = svc.DB.Audit("you(tui)", "copy", name, crypto.NowUnix())
 		case "d":
 			name := readLinePrompt("要删除的名称(确认请输入全名): ")
+			if derr := svc.DeleteDocItem("you(tui)", name); derr == nil {
+				fmt.Printf("✅ 已删除 %s\n", name)
+				continue
+			}
 			ok, err := svc.DB.DeleteSecret(name)
 			if err != nil || !ok {
 				fmt.Println("未找到:", name)
@@ -219,7 +245,7 @@ func runTUI() {
 			low := strings.ToLower(q)
 			found := 0
 			for _, s := range secs {
-				if strings.Contains(strings.ToLower(s.FullName()), low) || strings.Contains(strings.ToLower(s.Note), low) {
+				if strings.Contains(strings.ToLower(s.FullName()), low) || strings.Contains(strings.ToLower(s.Note), low) || strings.Contains(strings.ToLower(s.AccountLabel), low) || strings.Contains(strings.ToLower(s.Email), low) || strings.Contains(strings.ToLower(s.Username), low) {
 					fmt.Printf("  %-28s %-10s %s\n", s.FullName(), s.Kind, crypto.FormatTime(s.UpdatedAt))
 					found++
 				}

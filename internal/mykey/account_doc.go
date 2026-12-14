@@ -1,0 +1,315 @@
+package mykey
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+
+	"mykey/internal/crypto"
+	"mykey/internal/store"
+)
+
+// 账号文档模型：站点 → 账号 → 条目。
+// 一份账号 = 一份加密 JSON 文档，整体放进 accounts.doc（AES-GCM 密文）。
+// document 内的字段（email/username/url/notes 等）可任意增删，不再加表列；
+// SQLite 只保留 site/account_label 做明文索引（便于列表/树渲染），登录标识只在密文 JSON 内。
+type AccountDoc struct {
+	Site     string         `json:"site"`
+	Label    string         `json:"label,omitempty"` // 账号标签（可空）：只是分组标签，不强制是邮箱/用户名
+	Email    string         `json:"email,omitempty"`
+	Username string         `json:"username,omitempty"`
+	URL      string         `json:"url,omitempty"`
+	Notes    string         `json:"notes,omitempty"`
+	Items    []DocItem      `json:"items"`
+	Extra    map[string]any `json:"extra,omitempty"` // 以后扩展字段都丢这里，不加列
+}
+
+type DocItem struct {
+	Name   string `json:"name"`
+	Kind   string `json:"kind"`
+	Value  string `json:"value"`
+	Note   string `json:"note,omitempty"`
+	Pinned bool   `json:"pinned,omitempty"`
+}
+
+func (d *AccountDoc) FindItem(name string) *DocItem {
+	for i := range d.Items {
+		if d.Items[i].Name == name {
+			return &d.Items[i]
+		}
+	}
+	return nil
+}
+
+func (d *AccountDoc) UpsertItem(it DocItem) {
+	if ex := d.FindItem(it.Name); ex != nil {
+		*ex = it
+		return
+	}
+	d.Items = append(d.Items, it)
+}
+
+func (d *AccountDoc) RemoveItem(name string) bool {
+	for i := range d.Items {
+		if d.Items[i].Name == name {
+			d.Items = append(d.Items[:i], d.Items[i+1:]...)
+			return true
+		}
+	}
+	return false
+}
+
+func accountAAD(site, label string, version int) []byte {
+	return []byte(fmt.Sprintf("mykey:acct:%s:%s:v%d", site, label, version))
+}
+
+// encryptAccountDoc 把文档 JSON 用新 DEK 加密，并用两把 KEK 包装 DEK。
+func (s *Service) encryptAccountDoc(doc *AccountDoc, version int) (ct, wYou, wSvc []byte, err error) {
+	plain, err := json.Marshal(doc)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	dek, err := crypto.NewDEK()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	aad := accountAAD(doc.Site, doc.Label, version)
+	ct, err = crypto.EncryptValue(dek, plain, aad)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	wYou, err = crypto.WrapDEK(s.kekYou, dek, aad)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	wSvc, err = crypto.WrapDEK(s.RootKey, dek, aad)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return ct, wYou, wSvc, nil
+}
+
+func (s *Service) decryptAccountDoc(acct *store.Account, docBytes, wrapped []byte, version int, useYou bool) (*AccountDoc, error) {
+	aad := accountAAD(acct.Site, acct.AccountLabel, version)
+	kek := s.RootKey
+	if useYou {
+		if !s.Unlocked() {
+			return nil, errors.New("未解锁")
+		}
+		kek = s.kekYou
+	}
+	dek, err := crypto.UnwrapDEK(kek, wrapped, aad)
+	if err != nil {
+		return nil, fmt.Errorf("解开账号 DEK 失败: %w", err)
+	}
+	pt, err := crypto.DecryptValue(dek, docBytes, aad)
+	if err != nil {
+		return nil, fmt.Errorf("解密账号文档失败: %w", err)
+	}
+	var doc AccountDoc
+	if err := json.Unmarshal(pt, &doc); err != nil {
+		return nil, fmt.Errorf("账号文档损坏: %w", err)
+	}
+	return &doc, nil
+}
+
+// loadAccountDoc 取账号行并解密当前版（useYou=true 走主密码）。
+func (s *Service) loadAccountDoc(acct *store.Account, useYou bool) (*AccountDoc, error) {
+	wrapped := acct.WrappedSvc
+	if useYou {
+		wrapped = acct.WrappedYou
+	}
+	return s.decryptAccountDoc(acct, acct.Doc, wrapped, acctVersion(acct), useYou)
+}
+
+func acctVersion(a *store.Account) int {
+	if a == nil || a.Version <= 0 {
+		return 1
+	}
+	return a.Version
+}
+
+// saveAccountDoc 加密并落库（新建或更新 + 归档版本）。
+func (s *Service) saveAccountDoc(actor string, acct *store.Account, doc *AccountDoc) error {
+	return s.saveAccountDocAction(actor, acct, doc, "set")
+}
+
+func (s *Service) saveAccountDocAction(actor string, acct *store.Account, doc *AccountDoc, action string) error {
+	now := crypto.NowUnix()
+	isNew := acct == nil
+	var newVersion int
+	var createdAt int64
+	if isNew {
+		newVersion = 1
+		createdAt = now
+		acct = &store.Account{Site: doc.Site, AccountLabel: doc.Label, CreatedAt: createdAt}
+	} else {
+		newVersion = acctVersion(acct) + 1
+		createdAt = acct.CreatedAt
+	}
+	doc.Site = acct.Site
+	doc.Label = acct.AccountLabel
+	sort.Slice(doc.Items, func(i, j int) bool { return doc.Items[i].Name < doc.Items[j].Name })
+	ct, wYou, wSvc, err := s.encryptAccountDoc(doc, newVersion)
+	if err != nil {
+		return err
+	}
+	row := &store.Account{
+		ID: acct.ID, Site: acct.Site, AccountLabel: acct.AccountLabel,
+		Doc: ct, WrappedYou: wYou, WrappedSvc: wSvc,
+		Version: newVersion, Pinned: acct.Pinned, CreatedAt: createdAt, UpdatedAt: now,
+	}
+	if isNew {
+		id, err := s.DB.CreateAccount(row)
+		if err != nil {
+			return err
+		}
+		row.ID = id
+	} else {
+		if err := s.DB.UpdateAccount(row); err != nil {
+			return err
+		}
+	}
+	if err := s.DB.ArchiveAccountVersion(&store.AccountVersion{
+		AccountID: row.ID, Version: newVersion,
+		Doc: ct, WrappedYou: wYou, WrappedSvc: wSvc,
+		Action: action, CreatedAt: now,
+	}); err != nil {
+		return err
+	}
+	if !isNew && acct.Doc != nil {
+		if err := s.DB.ArchiveAccountVersion(&store.AccountVersion{
+			AccountID: row.ID, Version: acctVersion(acct),
+			Doc: acct.Doc, WrappedYou: acct.WrappedYou, WrappedSvc: acct.WrappedSvc,
+			Action: "set", CreatedAt: acct.UpdatedAt,
+		}); err != nil {
+			return err
+		}
+	}
+	label := row.Site
+	if row.AccountLabel != "" {
+		label += ":" + row.AccountLabel
+	}
+	return s.DB.Audit(actor, action, label, now)
+}
+
+// ---- 账号文档对外操作（写入走这里；读取在 account_read.go） ----
+
+// UpsertAccountItem 结构化写入一条：站点 → 账号 → 条目。
+// accountLabel/account 可空；email/username 只作为文档普通字段存，不自动推导、不补值。
+func (s *Service) UpsertAccountItem(actor, site, accountLabel, account, itemName, kind, note, value string) error {
+	if !s.Unlocked() {
+		return errors.New("未解锁")
+	}
+	site = strings.TrimSpace(site)
+	if site == "" {
+		return errors.New("站点不能为空：请用单个单词，如 github")
+	}
+	if strings.Contains(site, "/") {
+		return errors.New("站点不能包含斜杠 /")
+	}
+	accountLabel = strings.TrimSpace(accountLabel)
+	if strings.Contains(accountLabel, "/") {
+		return errors.New("账号标签不能包含斜杠 /")
+	}
+	itemName = strings.TrimSpace(itemName)
+	if itemName == "" {
+		return errors.New("条目名不能为空")
+	}
+	if strings.Contains(itemName, "/") {
+		return errors.New("条目名不能包含斜杠 /")
+	}
+	kind = NormalizeKind(kind)
+
+	acct, err := s.DB.GetAccountBySiteLabel(site, accountLabel)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	var doc *AccountDoc
+	if acct == nil {
+		doc = &AccountDoc{Site: site, Label: accountLabel, Items: []DocItem{}}
+	} else {
+		doc, err = s.loadAccountDoc(acct, true)
+		if err != nil {
+			return err
+		}
+	}
+	// account 是兼容输入：含 @ 放 Email，否则放 Username；只更新明确提供的字段。
+	account = strings.TrimSpace(account)
+	if account != "" {
+		if strings.Contains(account, "@") {
+			doc.Email = account
+		} else {
+			doc.Username = account
+		}
+	}
+	doc.UpsertItem(DocItem{Name: itemName, Kind: kind, Value: value, Note: note})
+	return s.saveAccountDoc(actor, acct, doc)
+}
+
+// GetAccountItemValue 取一条值（useYou=true 主密码路径；false 服务路径）。
+// fullName 为“站点/条目”（账号标签为空）或“站点/账号标签/条目”。
+func (s *Service) GetAccountItemValue(fullName string, useYou bool) (string, error) {
+	doc, item, acct, err := s.findItem(fullName, useYou)
+	if err != nil {
+		return "", err
+	}
+	_ = doc
+	_ = acct
+	return item.Value, nil
+}
+
+// findAccountAndItemName 只定位账号与目标条目名，不要求条目当前仍存在。
+func (s *Service) findAccountAndItemName(fullName string) (*store.Account, string, error) {
+	fullName = strings.TrimSpace(fullName)
+	parts := strings.Split(fullName, "/")
+	if len(parts) < 2 || len(parts) > 3 {
+		return nil, "", fmt.Errorf("名称格式应为 站点/条目 或 站点/账号标签/条目")
+	}
+	site := strings.TrimSpace(parts[0])
+	itemName := strings.TrimSpace(parts[len(parts)-1])
+	label := ""
+	if len(parts) == 3 {
+		label = strings.TrimSpace(parts[1])
+	}
+	acct, err := s.DB.GetAccountBySiteLabel(site, label)
+	if err != nil {
+		return nil, "", err
+	}
+	return acct, itemName, nil
+}
+
+// findItem 按“站点/账号标签/条目”定位条目并返回所属文档。
+// 账号标签为空时，全名是“站点/条目”；标签非空时是“站点/标签/条目”。
+// 不再接受裸条目名，避免跨站点同名条目误命中。
+func (s *Service) findItem(fullName string, useYou bool) (*AccountDoc, *DocItem, *store.Account, error) {
+	fullName = strings.TrimSpace(fullName)
+	parts := strings.Split(fullName, "/")
+	if len(parts) < 2 || len(parts) > 3 {
+		return nil, nil, nil, fmt.Errorf("名称格式应为 站点/条目 或 站点/账号标签/条目")
+	}
+	site := strings.TrimSpace(parts[0])
+	itemName := strings.TrimSpace(parts[len(parts)-1])
+	label := ""
+	if len(parts) == 3 {
+		label = strings.TrimSpace(parts[1])
+	}
+	if site == "" || itemName == "" {
+		return nil, nil, nil, fmt.Errorf("名称格式应为 站点/条目 或 站点/账号标签/条目")
+	}
+	acct, err := s.DB.GetAccountBySiteLabel(site, label)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	doc, err := s.loadAccountDoc(acct, useYou)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	it := doc.FindItem(itemName)
+	if it == nil {
+		return nil, nil, nil, store.ErrNotFound
+	}
+	return doc, it, acct, nil
+}

@@ -371,7 +371,7 @@
         <form @submit.prevent="save()">
           <div class="row" style="align-items:end">
             <div style="flex:2"><label>名称</label><input x-model="form.name" placeholder="如 cloudflare（同组可同名）"></div>
-            <div><label>分组</label><input x-model="form.group" placeholder="如 cloudflare/prod"></div>
+            <div><label>站点</label><input x-model="form.group" placeholder="如 github"></div>
             <div><label>类型</label>
               <select x-model="form.kind">
                 <option value="apikey">apikey</option>
@@ -384,7 +384,7 @@
               </select>
             </div>
             <div><label>账号标签</label><input x-model="form.accountLabel" placeholder="可空，如 chentianxiong123"></div>
-            <div><label>登录账号</label><input x-model="form.account" placeholder="可空，如 2036680567@qq.com"></div>
+            <div><label>登录账号</label><input x-model="form.account" placeholder="可空，如邮箱或用户名"></div>
             <div><label>备注</label><input x-model="form.note" placeholder="可选"></div>
           </div>
           <div class="row" style="margin-top:14px;align-items:end">
@@ -582,7 +582,7 @@
         <form @submit.prevent="saveEdit()">
           <div class="row" style="align-items:end">
             <div style="flex:2"><label>名称</label><input x-model="editModal.name" placeholder="名称"></div>
-            <div><label>分组</label><input x-model="editModal.group" placeholder="分组"></div>
+            <div><label>站点</label><input x-model="editModal.group" placeholder="如 github"></div>
             <div><label>类型</label>
               <select x-model="editModal.kind">
                 <option value="apikey">apikey</option>
@@ -595,7 +595,7 @@
               </select>
             </div>
             <div><label>账号标签</label><input x-model="editModal.accountLabel" placeholder="可空"></div>
-            <div><label>登录账号</label><input x-model="editModal.account" placeholder="可空，如邮箱"></div>
+            <div><label>登录账号</label><input x-model="editModal.account" placeholder="可空，如邮箱或用户名"></div>
             <div><label>备注</label><input x-model="editModal.note" placeholder="可选"></div>
           </div>
           <div class="row" style="margin-top:14px;align-items:end">
@@ -1147,41 +1147,32 @@ function mykeyApp(){
       this.form={name:'',group:'',kind:'apikey',accountLabel:'',account:'',note:'',value:''};
       this.editing=false; this.showVal=false;
     },
-    fillForm(full){
-      const i = full.lastIndexOf('/');
-      this.form.name = i>=0 ? full.slice(i+1) : full;
-      this.form.group = i>=0 ? full.slice(0,i) : '';
+    async fillForm(full){
+      const rl = await fetch('/api/secrets?paged=1&page=1&per_page=1&q='+encodeURIComponent(full));
+      const dl = await rl.json().catch(()=>null);
+      const hit = dl && dl.items ? dl.items.find(x=>x.full_name===full) : null;
+      if(!hit){ this.toast('未找到该条目', true); return; }
+      this.form.name=hit.name||''; this.form.group=hit.site||''; this.form.kind=(hit.kind==='api_key'?'apikey':(hit.kind||'apikey'));
+      this.form.accountLabel=hit.account_label||''; this.form.account=hit.account||hit.email||hit.username||''; this.form.note=hit.note||'';
       this.editing = true; this.showVal = true;
       this.navigate('store');
       this.$nextTick(()=>{ const nm=document.querySelector('input[x-model="form.name"]'); if(nm){ nm.focus(); nm.select(); } });
       this.toast('已填入上方表单，改完点“更新”');
     },
     async editSecret(full){
-      // 弹窗编辑：拉当前值预填（密码样式显示），不跳页；kind/note 从列表 API 补
-      const i = full.lastIndexOf('/');
-      const nm = i>=0 ? full.slice(i+1) : full;
-      const grp = i>=0 ? full.slice(0,i) : '';
-      // 先用占位打开弹窗（加载中），避免点了没反应
-      this.editModal = {open:true, full, name:nm, group:grp, kind:'apikey', accountLabel:'', account:'', note:'', value:'', show:false, busy:true, err:''};
+      // 弹窗编辑：先从列表元信息取得 site/account_label/item，绝不从 full_name 反拆。
+      const rl = await fetch('/api/secrets?paged=1&page=1&per_page=1&q='+encodeURIComponent(full));
+      const dl = await rl.json().catch(()=>null);
+      const hit = dl && dl.items ? dl.items.find(x=>x.full_name===full) : null;
+      if(!hit){ this.toast('未找到该条目', true); return; }
+      const nm=hit.name||'', grp=hit.site||'';
+      this.editModal = {open:true, full, name:nm, group:grp, kind:(hit.kind==='api_key'?'apikey':(hit.kind||'apikey')), accountLabel:(hit.account_label||''), account:(hit.account||hit.email||hit.username||''), note:(hit.note||''), value:'', show:false, busy:true, err:''};
       try{
-        const [rv, rl] = await Promise.all([
-          fetch('/api/secrets/'+encodeURIComponent(full)),
-          fetch('/api/secrets?paged=1&page=1&per_page=1&q='+encodeURIComponent(full))
-        ]);
+        const rv = await fetch('/api/secrets/'+encodeURIComponent(full));
         const dv = await rv.json().catch(()=>({}));
         if(!rv.ok){ this.editModal.err=(dv&&dv.error)||'读取失败'; this.editModal.busy=false; return; }
-        let kind='apikey', note='', account='', accountLabel='';
-        try{
-          const dl = await rl.json().catch(()=>null);
-          const hit = dl && dl.items ? dl.items.find(x=>x.full_name===full) : null;
-          if(hit){ kind=(hit.kind==='api_key'?'apikey':(hit.kind||kind)); note=hit.note||''; account=hit.account||''; accountLabel=hit.account_label||''; }
-        }catch(e){}
         if(this.editModal.full!==full) return;
         this.editModal.value = dv.value || '';
-        this.editModal.kind = kind;
-        this.editModal.accountLabel = accountLabel;
-        this.editModal.account = account;
-        this.editModal.note = note;
         this.editModal.busy = false;
         this.$nextTick(()=>{ const el=document.querySelector('.modal input[x-model="editModal.name"]'); if(el){ el.focus(); el.select(); } });
       }catch(e){ this.editModal.err=e.message; this.editModal.busy=false; }
@@ -1200,8 +1191,9 @@ function mykeyApp(){
         const r = await fetch('/api/secrets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:m.name.trim(), group:m.group.trim(), kind:m.kind||'secret', account_label:(m.accountLabel||'').trim(), account:(m.account||'').trim(), note:m.note.trim(), value:m.value})});
         const d = await r.json().catch(()=>({}));
         if(!r.ok){ m.err=d.error||'保存失败'; m.busy=false; return; }
-        const renamed = (m.group?m.group+'/':'')+m.name !== m.full;
-        this.toast('已保存 '+(m.group?m.group+'/':'')+m.name);
+        const newFull = (m.group?m.group+'/':'')+(m.accountLabel?m.accountLabel+'/':'')+m.name;
+        const renamed = newFull !== m.full;
+        this.toast('已保存 '+newFull);
         this.closeEdit();
         if(renamed){
           // 改名/改组会产生新条目，旧条目需删除（保持一次编辑行为明确）
@@ -1214,13 +1206,18 @@ function mykeyApp(){
     },
     async save(){
       this.busy=true;
+      const oldFull=(this.form.group?this.form.group+'/':'')+(this.form.accountLabel?this.form.accountLabel+'/':'')+this.form.name;
       try{
         const body = {name:this.form.name.trim(), group:this.form.group.trim(), kind:this.form.kind||'secret', account_label:(this.form.accountLabel||'').trim(), account:(this.form.account||'').trim(),
                       note:this.form.note.trim(), value:this.form.value};
         const r = await fetch('/api/secrets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
         const d = await r.json().catch(()=>({}));
         if(!r.ok){ this.toast(d.error||'保存失败', true); return; }
-        this.toast('已保存 '+(this.form.group?this.form.group+'/':'')+this.form.name);
+        const newFull=(this.form.group?this.form.group+'/':'')+(this.form.accountLabel?this.form.accountLabel+'/':'')+this.form.name;
+        this.toast('已保存 '+newFull);
+        if(this.editing && oldFull!==newFull){
+          try{ await fetch('/api/secrets/'+encodeURIComponent(oldFull),{method:'DELETE'}); }catch(e){}
+        }
         this.resetForm();
         if(this.route==='fav'){ this.refreshFav(); }
         else if(this.route==='list'){ this.refreshList(); }
@@ -1237,6 +1234,7 @@ function mykeyApp(){
         this.modal.view.value = d.value;
       }catch(e){ this.toast(e.message, true); this.closeModal('view'); }
     },
+    // 历史接口已按条目过滤。
     async openHist(full){
       this.modal.hist = {open:true, title:full, current:0, items:[]};
       try{
@@ -1318,17 +1316,16 @@ function mykeyApp(){
     /* ---- 详情抽屉 ---- */
     async openDrawer(full){
       const row=document.querySelector('.secret-row[data-full="'+CSS.escape(full)+'"]');
-      let kind='', note='', ver=0, upd=0;
+      let kind='', note='', ver=0, upd=0, site='', acct='', account='';
       if(row){
         const chips=row.querySelectorAll('.chip');
         kind=chips[0]?chips[0].textContent.trim():'';
         ver=parseInt(row.dataset.ver||'0',10)||0;
         const nt=row.querySelector('.secret-note'); note=nt?nt.textContent.trim():'';
-        const dim=row.querySelector('.secret-meta .dim'); upd=0; // 时间文本只展示原文，抽屉里用 note 行兜底
-        this._drawerTimeText = dim?dim.textContent.trim():'';
+        site=row.dataset.site||''; acct=row.dataset.acct||''; account=row.dataset.account||'';
       }
-      const gi=full.lastIndexOf('/'); const grp=gi>=0?full.slice(0,gi):''; const nm=gi>=0?full.slice(gi+1):full;
-      this.drawer={open:true,title:full,sub:nm,group:grp,kind,version:ver,pinned:!!this.pinnedMap[full],accountLabel:(row?(row.dataset.acct||''):''),account:'',note,updated_at:upd,value:''};
+      const nm=full.slice(full.lastIndexOf('/')+1);
+      this.drawer={open:true,title:full,sub:nm,group:site,kind,version:ver,pinned:!!this.pinnedMap[full],accountLabel:acct,account,note,updated_at:upd,value:''};
       try{
         const r = await fetch('/api/secrets/'+encodeURIComponent(full));
         const d = await r.json().catch(()=>({}));

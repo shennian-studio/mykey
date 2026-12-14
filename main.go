@@ -94,8 +94,8 @@ func usage() {
   mykey tui                   交互界面（列表/搜索/查看/复制/编辑）
   mykey web                   打开 Web 界面 http://localhost:52015
   mykey get NAME              取一个值（需主密码或 VAULT_TOKEN）
-  mykey set NAME VALUE        新增/更新（需主密码）
-  mykey list                  列出全部（名称）
+  mykey set NAME VALUE        新增/更新（需主密码；NAME=条目名，--group=站点）
+  mykey list                  列出全部条目（需主密码或只读 token）
   mykey del NAME              删除（需主密码）
   mykey history NAME          看版本历史（需主密码）
   mykey rollback NAME --to N  回滚到指定版本（需主密码，生成新版本）
@@ -293,7 +293,7 @@ func cmdGet(args []string) {
 func cmdSet(args []string) {
 	pos := positional(args)
 	if len(pos) < 2 {
-		fmt.Fprintln(os.Stderr, "用法: mykey set NAME VALUE [--group SITE] [--kind apikey] [--account-label 账号] [--account 邮箱/用户名] [--note 说明]  （NAME 也可写 SITE/NAME）")
+		fmt.Fprintln(os.Stderr, "用法: mykey set NAME VALUE [--group SITE] [--kind apikey] [--account-label 账号标签] [--account 邮箱/用户名] [--note 说明]  （NAME 也可写 SITE/NAME）")
 		os.Exit(2)
 	}
 	svc, err := openService()
@@ -312,16 +312,22 @@ func cmdSet(args []string) {
 	group := flagVal(args, "--group")
 	account := flagVal(args, "--account")
 	accountLabel := flagVal(args, "--account-label")
-	var setErr error
-	if accountLabel != "" {
-		setErr = svc.SetSecretFields("you", group, accountLabel, account, pos[0], kind, note, pos[1])
-	} else {
-		setErr = svc.SetSecretGrouped("you", group, pos[0], kind, account, note, pos[1])
+	name := pos[0]
+	if group == "" && strings.Contains(name, "/") {
+		group, name = store.SplitFullName(name)
 	}
+	if group != "" && strings.Contains(pos[0], "/") {
+		prefix := strings.TrimSuffix(group, "/") + "/"
+		name = strings.TrimPrefix(pos[0], prefix)
+		if name == pos[0] {
+			name = strings.TrimPrefix(pos[0], group+"/")
+		}
+	}
+	setErr := svc.SetSecretFields("you", group, accountLabel, account, name, kind, note, pos[1])
 	if setErr != nil {
-		fatal(err)
+		fatal(setErr)
 	}
-	fmt.Printf("✅ 已保存 %s\n", pos[0])
+	fmt.Printf("✅ 已保存 %s\n", name)
 }
 
 func cmdList(args []string) {
@@ -330,12 +336,36 @@ func cmdList(args []string) {
 		fatal(err)
 	}
 	defer svc.Close()
-	// 列出名称不需要解锁（元信息明文）；带 token 只是审计
-	actor, isTok, _ := resolveActorAndAuth(svc, args)
-	secs, err := svc.DB.ListSecrets()
+	// 文档条目位于加密 JSON 内：本人路径用主密码展开，token 路径用 root key 展开。
+	actor, isTok, authErr := resolveActorAndAuth(svc, args)
+	if authErr != nil {
+		fatal(authErr)
+	}
+	var secs []mykey.FlatItem
+	if isTok {
+		// token 只读路径使用 root key；不能要求主密码 KEK。
+		secs, err = svc.ListSecretsAsFlat(false)
+	} else {
+		// 本人路径主动解锁，展开加密 JSON 中的真实条目。
+		if err := unlockWithPassword(svc); err != nil {
+			fatal(err)
+		}
+		secs, err = svc.ListSecretsAsFlat(true)
+	}
+	if err == nil && len(secs) == 0 {
+		// 兼容尚未迁移的旧库：只列元信息，不读取值。
+		oldSecs, oerr := svc.DB.ListSecrets()
+		if oerr != nil {
+			fatal(oerr)
+		}
+		for _, r := range oldSecs {
+			secs = append(secs, mykey.FlatItem{Site: r.Site, AccountLabel: r.AccountLabel, Name: r.Name, Kind: r.Kind, Note: r.Note, Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt})
+		}
+	}
 	if err != nil {
 		fatal(err)
 	}
+	_ = actor
 	if isTok {
 		_ = svc.DB.Audit(actor, "list", "", crypto.NowUnix())
 	}
@@ -345,16 +375,19 @@ func cmdList(args []string) {
 			if i > 0 {
 				fmt.Print(",")
 			}
-			fmt.Printf("{\"name\":%q,\"group\":%q,\"full_name\":%q,\"kind\":%q,\"site\":%q,\"account_label\":%q,\"account\":%q,\"note\":%q,\"version\":%d,\"created_at\":%d,\"updated_at\":%d}",
-				s.Name, s.Group, s.FullName(), s.Kind, s.Site, s.AccountLabel, s.Account, s.Note, s.Version, s.CreatedAt, s.UpdatedAt)
+			b, _ := json.Marshal(map[string]any{"name": s.Name, "group": s.Site, "full_name": s.FullName(), "kind": s.Kind, "site": s.Site, "account_label": s.AccountLabel, "account": s.AccountDisplay(), "email": s.Email, "username": s.Username, "note": s.Note, "version": s.Version, "pinned": s.Pinned, "created_at": s.CreatedAt, "updated_at": s.UpdatedAt})
+			fmt.Print(string(b))
 		}
 		fmt.Println("]")
 		return
 	}
-	// 按组显示：空组显示为 （未分组）
+	// 按站点显示：空站点显示为 （未分组）
 	curGroup := "\x00unset"
 	for _, s := range secs {
-		g := s.Group
+		g := s.Site
+		if g == "" {
+			g = s.AccountLabel
+		}
 		if g != curGroup {
 			curGroup = g
 			label := g
@@ -380,6 +413,10 @@ func cmdDel(args []string) {
 	defer svc.Close()
 	if err := unlockWithPassword(svc); err != nil {
 		fatal(err)
+	}
+	if derr := svc.DeleteDocItem("you", pos[0]); derr == nil {
+		fmt.Printf("✅ 已删除 %s\n", pos[0])
+		return
 	}
 	ok, err := svc.DB.DeleteSecret(pos[0])
 	if err != nil {
@@ -740,7 +777,7 @@ func cmdWeb(args []string) {
 		groupF := r.URL.Query().Get("group")
 		pinnedOnly := r.URL.Query().Get("pinned") == "1"
 		page, perPage, offset := parsePaging(r.URL.Query())
-		secs, total, counts, err := svc.DB.ListPageFiltered(q, sortBy, groupF, pinnedOnly, perPage, offset)
+		secs, total, counts, err := svc.ListPageDocs(q, sortBy, groupF, pinnedOnly, perPage, offset, true)
 		if err != nil {
 			writeErr(w, 500, err.Error())
 			return
@@ -770,9 +807,6 @@ func cmdWeb(args []string) {
 				ver = 1
 			}
 			siteKey := s.Site
-			if siteKey == "" {
-				siteKey = s.Group
-			}
 			if siteKey != lastG {
 				lastG = siteKey
 				lastA = "\x00unset"
@@ -792,10 +826,10 @@ func cmdWeb(args []string) {
 				}
 			}
 			pinMark := ""
-			if s.IsPinned() {
+			if s.Pinned {
 				pinMark = `<span class="chip chip-pin" title="已收藏">已收藏</span>`
 			}
-			fmt.Fprintf(w, `<div class="secret-row" data-full="%s" data-search="%s" data-ver="%d" data-site="%s" data-acct="%s" data-kind="%s" tabindex="0">
+			fmt.Fprintf(w, `<div class="secret-row" data-full="%s" data-search="%s" data-ver="%d" data-site="%s" data-acct="%s" data-account="%s" data-kind="%s" tabindex="0">
 				<div class="secret-main">
 					<span class="secret-name">%s</span>
 					<span class="chip">%s</span>
@@ -814,10 +848,11 @@ func cmdWeb(args []string) {
 				</div>
 			</div>`,
 				html.EscapeString(s.FullName()),
-				html.EscapeString(strings.ToLower(s.FullName()+" "+s.Note+" "+s.Site+" "+s.AccountLabel+" "+s.Account)),
+				html.EscapeString(strings.ToLower(s.FullName()+" "+s.Note+" "+s.Site+" "+s.AccountLabel+" "+s.Email+" "+s.Username)),
 				ver,
 				html.EscapeString(siteKey),
 				html.EscapeString(s.AccountLabel),
+				html.EscapeString(s.AccountDisplay()),
 				html.EscapeString(s.Kind),
 				html.EscapeString(s.Name),
 				html.EscapeString(s.Kind),
@@ -837,7 +872,9 @@ func cmdWeb(args []string) {
 		writeJSON(w, map[string]any{"initialized": ok, "unlocked": svc.Unlocked()})
 	})
 	mux.HandleFunc("/api/unlock", func(w http.ResponseWriter, r *http.Request) {
-		var req struct{ Password string `json:"password"` }
+		var req struct {
+			Password string `json:"password"`
+		}
 		if err := decodeJSON(r, &req); err != nil {
 			writeErr(w, 400, "请求格式错误")
 			return
@@ -859,7 +896,7 @@ func cmdWeb(args []string) {
 			// 只要带 q 或 page（或 paged=1）就返回分页信封。
 			qv := r.URL.Query()
 			if !qv.Has("q") && !qv.Has("page") && !qv.Has("paged") {
-				secs, err := svc.DB.ListSecrets()
+				secs, err := svc.ListSecretsAsFlat(true)
 				if err != nil {
 					writeErr(w, 500, err.Error())
 					return
@@ -870,14 +907,14 @@ func cmdWeb(args []string) {
 					if ver <= 0 {
 						ver = 1
 					}
-					out = append(out, map[string]any{"name": s.Name, "group": s.Group, "full_name": s.FullName(), "kind": s.Kind, "site": s.Site, "account_label": s.AccountLabel, "account": s.Account, "note": s.Note, "version": ver, "pinned": s.IsPinned(), "created_at": s.CreatedAt, "updated_at": s.UpdatedAt})
+					out = append(out, map[string]any{"name": s.Name, "group": s.Site, "full_name": s.FullName(), "kind": s.Kind, "site": s.Site, "account_label": s.AccountLabel, "account": s.AccountDisplay(), "note": s.Note, "version": ver, "pinned": s.Pinned, "email": s.Email, "username": s.Username, "created_at": s.CreatedAt, "updated_at": s.UpdatedAt})
 				}
 				writeJSON(w, out)
 				return
 			}
 			q := qv.Get("q")
 			page, perPage, offset := parsePaging(qv)
-			secs, total, _, err := svc.DB.ListPage(q, qv.Get("sort"), perPage, offset)
+			secs, total, _, err := svc.ListPageDocs(q, qv.Get("sort"), "", false, perPage, offset, true)
 			if err != nil {
 				writeErr(w, 500, err.Error())
 				return
@@ -888,7 +925,7 @@ func cmdWeb(args []string) {
 				if ver <= 0 {
 					ver = 1
 				}
-				out = append(out, map[string]any{"name": s.Name, "group": s.Group, "full_name": s.FullName(), "kind": s.Kind, "site": s.Site, "account_label": s.AccountLabel, "account": s.Account, "note": s.Note, "version": ver, "pinned": s.IsPinned(), "created_at": s.CreatedAt, "updated_at": s.UpdatedAt})
+				out = append(out, map[string]any{"name": s.Name, "group": s.Site, "full_name": s.FullName(), "kind": s.Kind, "site": s.Site, "account_label": s.AccountLabel, "account": s.Username, "note": s.Note, "version": ver, "pinned": s.Pinned, "email": s.Email, "username": s.Username, "created_at": s.CreatedAt, "updated_at": s.UpdatedAt})
 			}
 			writeJSON(w, map[string]any{"items": out, "total": total, "page": page, "per_page": perPage})
 		case "POST":
@@ -912,7 +949,7 @@ func cmdWeb(args []string) {
 				setErr = svc.SetSecretGrouped("you(web)", req.Group, req.Name, req.Kind, req.Account, req.Note, req.Value)
 			}
 			if setErr != nil {
-				writeErr(w, 500, err.Error())
+				writeErr(w, 500, setErr.Error())
 				return
 			}
 			writeJSON(w, map[string]any{"ok": true})
@@ -952,7 +989,7 @@ func cmdWeb(args []string) {
 		case "POST":
 			// 两种动作：回滚 {"rollback_to": N}；收藏切换 {"pin": true|false}
 			var req struct {
-				RollbackTo int  `json:"rollback_to"`
+				RollbackTo int   `json:"rollback_to"`
 				Pin        *bool `json:"pin"`
 			}
 			if err := decodeJSON(r, &req); err != nil {
@@ -960,7 +997,7 @@ func cmdWeb(args []string) {
 				return
 			}
 			if req.Pin != nil {
-				if err := svc.DB.SetPinned(name, *req.Pin); err != nil {
+				if err := svc.SetDocPinned(name, *req.Pin); err != nil {
 					writeErr(w, 500, err.Error())
 					return
 				}
@@ -978,6 +1015,10 @@ func cmdWeb(args []string) {
 			}
 			writeJSON(w, map[string]any{"ok": true, "version": newVer})
 		case "DELETE":
+			if derr := svc.DeleteDocItem("you(web)", name); derr == nil {
+				writeJSON(w, map[string]any{"ok": true})
+				return
+			}
 			ok, err := svc.DB.DeleteSecret(name)
 			if err != nil || !ok {
 				writeErr(w, 404, "未找到")
@@ -1133,7 +1174,6 @@ func countGroup(secs []store.Secret, g string) int {
 	return n
 }
 
-
 // parsePaging 解析分页参数（page 从 1 起，per_page 默认 50，上限 500）。
 func parsePaging(q url.Values) (page, perPage, offset int) {
 	page = 1
@@ -1154,11 +1194,9 @@ func parsePaging(q url.Values) (page, perPage, offset int) {
 	return page, perPage, (page - 1) * perPage
 }
 
-
-
 // groupCountsJSON 把分组计数编码为 JSON 文本（供前端建树；空组键保留）。
 // 用标准 JSON 编码：前端 textContent 取出后可直接 JSON.parse（切勿再 html.EscapeString，
- // 否则引号会变成 &#34; 导致解析失败）。
+// 否则引号会变成 &#34; 导致解析失败）。
 func groupCountsJSON(counts map[string]int) string {
 	if counts == nil {
 		counts = map[string]int{}

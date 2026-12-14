@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"mykey/internal/crypto"
@@ -120,6 +121,10 @@ func (s *Service) Unlock(password string) error {
 		return errors.New("主密码错误")
 	}
 	s.kekYou = kek
+	// 首次解锁时把旧 secrets 迁移为账号文档（幂等，accounts 非空即跳过）。
+	if _, err := s.MigrateSecretsToAccounts("you(migrate)"); err != nil {
+		return fmt.Errorf("迁移旧密钥失败: %w", err)
+	}
 	return nil
 }
 
@@ -132,11 +137,13 @@ func (s *Service) SetSecret(actor, name, kind, note, value string) error {
 }
 
 // SetSecretFields 结构化写入：站点 → 账号 → 条目。
-//   site         站点单词（组名，如 github），必填，只存你给的值不拼不猜
-//   accountLabel 账号标签（可空）：不填邮箱/用户名时留空，只是归属分组
-//   account      登录标识原文（邮箱/用户名），无登录账号时留空
-//   kind         类型词（password/apikey/token/ssh_key/cert/conn/secret）
-//   name         条目名（该账号下这条东西叫什么，调用方给什么存什么）
+//
+//	site         站点单词（组名，如 github），必填，只存你给的值不拼不猜
+//	accountLabel 账号标签（可空）：不填邮箱/用户名时留空，只是归属分组
+//	account      登录标识原文（邮箱/用户名），无登录账号时留空
+//	kind         类型词（password/apikey/token/ssh_key/cert/conn/secret）
+//	name         条目名（该账号下这条东西叫什么，调用方给什么存什么）
+//
 // 本函数只校验站点非空并落字段，不自动生成账号、不补序号、不改条目名。
 func (s *Service) SetSecretFields(actor, site, accountLabel, account, name, kind, note, value string) error {
 	if site == "" {
@@ -179,7 +186,6 @@ func NormalizeKind(k string) string {
 }
 
 func (s *Service) SetSecretGrouped(actor, group, name, kind, account, note, value string) error {
-	// 兼容旧签名：account 参数同时充当账号标签（无标签场景传空即可）。
 	return s.setGrouped(actor, group, "", account, name, kind, note, value)
 }
 
@@ -187,85 +193,35 @@ func (s *Service) setGrouped(actor, group, accountLabel, account, name, kind, no
 	if !s.Unlocked() {
 		return errors.New("未解锁")
 	}
-	// name 是全名带斜杠时拆开（group 参数为空时才拆，避免双写）。
 	if group == "" {
 		group, name = store.SplitFullName(name)
 	}
-	now := crypto.NowUnix()
-
-	// 先取旧行：算新版本号、保 created_at/id，并把旧密文三件套归档进版本表。
-	old, _ := s.DB.GetSecretByGroup(group, name) // 不存在时为 nil
-	newVersion := 1
-	createdAt := now
-	var secretID int64
-	if old != nil {
-		newVersion = old.Version + 1
-		createdAt = old.CreatedAt
-		secretID = old.ID
+	group = strings.TrimSpace(group)
+	name = strings.TrimSpace(name)
+	if group == "" {
+		return errors.New("站点不能为空：请用 --group 站点，或 NAME 写成 站点/条目")
 	}
-
-	dek, err := crypto.NewDEK()
-	if err != nil {
-		return err
+	if strings.Contains(group, "/") {
+		return errors.New("站点不能包含斜杠 /")
 	}
-	fullName := name
-	if group != "" {
-		fullName = group + "/" + name
+	if name == "" {
+		return errors.New("条目名不能为空")
 	}
-	aad := crypto.BuildAAD(fullName, newVersion)
-	ct, err := crypto.EncryptValue(dek, []byte(value), aad)
-	if err != nil {
-		return err
+	if strings.Contains(name, "/") {
+		return errors.New("条目名不能包含斜杠 /")
 	}
-	wYou, err := crypto.WrapDEK(s.kekYou, dek, aad)
-	if err != nil {
-		return err
-	}
-	wSvc, err := crypto.WrapDEK(s.RootKey, dek, aad)
-	if err != nil {
-		return err
-	}
-	kind = NormalizeKind(kind)
-	site := group
-	if idx := len(site) - 1; idx >= 0 {
-		// 站点只存单词：group 形如 a/b 时取末段（结构化录入时 group 本就单段，此处兜底）
-		for i := len(site) - 1; i >= 0; i-- {
-			if site[i] == '/' {
-				site = site[i+1:]
-				break
-			}
-		}
-	}
-	sec := &store.Secret{Name: name, Group: group, Kind: kind, Site: site, AccountLabel: accountLabel, Account: account, Note: note, Cipher: ct, WrappedYou: wYou, WrappedSvc: wSvc, Version: newVersion, CreatedAt: createdAt, UpdatedAt: now}
-	if err := s.DB.UpsertSecret(sec); err != nil {
-		return err
-	}
-	// Upsert 后回读拿到 id（新建时 AUTOINCREMENT 才生成），再归档本版 + 上一版历史。
-	saved, err := s.DB.GetSecretByGroup(group, name)
-	if err == nil && saved != nil {
-		secretID = saved.ID
-		_ = s.DB.ArchiveVersion(&store.SecretVersion{
-			SecretID: saved.ID, Version: newVersion,
-			Cipher: ct, WrappedYou: wYou, WrappedSvc: wSvc,
-			Action: "set", CreatedAt: now,
-		})
-		if old != nil {
-			// 旧版若还没归档过（老数据首次升级），补归档一次，保证 history 连续。
-			_ = s.DB.ArchiveVersion(&store.SecretVersion{
-				SecretID: old.ID, Version: old.Version,
-				Cipher: old.Cipher, WrappedYou: old.WrappedYou, WrappedSvc: old.WrappedSvc,
-				Action: "set", CreatedAt: old.UpdatedAt,
-			})
-		}
-	}
-	_ = secretID
-	return s.DB.Audit(actor, "set", sec.FullName(), now)
+	return s.UpsertAccountItem(actor, group, accountLabel, account, name, kind, note, value)
 }
 
-// GetWithYou 用主密码路径解密（你本人）。
+// GetWithYou 用主密码路径解密条目值（文档模型优先，旧表兜底）。
 func (s *Service) GetWithYou(name string) (string, error) {
 	if !s.Unlocked() {
 		return "", errors.New("未解锁")
+	}
+	if v, err := s.GetAccountItemValue(name, true); err == nil {
+		return v, nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return "", err
 	}
 	sec, err := s.DB.GetSecret(name)
 	if err != nil {
@@ -274,13 +230,54 @@ func (s *Service) GetWithYou(name string) (string, error) {
 	return s.decryptWith(sec, sec.Cipher, sec.WrappedYou, true)
 }
 
-// GetWithSvc 用 root key 路径解密（AI/服务端路径，不需要主密码）。
+// GetWithSvc 用 root key 路径解密条目值（文档模型优先，旧表兜底；AI/token 路径）。
 func (s *Service) GetWithSvc(name string) (string, error) {
+	if v, err := s.GetAccountItemValue(name, false); err == nil {
+		return v, nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return "", err
+	}
 	sec, err := s.DB.GetSecret(name)
 	if err != nil {
 		return "", err
 	}
 	return s.decryptWith(sec, sec.Cipher, sec.WrappedSvc, false)
+}
+
+// ListSecretsAsFlat 兼容旧接口：返回扁平条目（文档优先；文档为空时回退旧表）。
+func (s *Service) ListSecretsAsFlat(useYou bool) ([]FlatItem, error) {
+	items, err := s.ListFlatItems("", "", "", false, useYou)
+	if err != nil {
+		return nil, err
+	}
+	if len(items) > 0 {
+		return items, nil
+	}
+	secs, err := s.DB.ListSecrets()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]FlatItem, 0, len(secs))
+	for _, r := range secs {
+		out = append(out, FlatItem{
+			Site: r.Site, AccountLabel: r.AccountLabel, Email: "", Username: "",
+			Name: r.Name, Kind: r.Kind, Note: r.Note,
+			Version: r.Version, Pinned: r.IsPinned(),
+			CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		})
+		if r.Account != "" {
+			if strings.Contains(r.Account, "@") {
+				out[len(out)-1].Email = r.Account
+			} else {
+				out[len(out)-1].Username = r.Account
+			}
+		}
+		if out[len(out)-1].Site == "" {
+			out[len(out)-1].Site = r.Group
+		}
+	}
+	sortFlat(out, "")
+	return out, nil
 }
 
 // decryptWith 解密三件套中的一组。AAD 用条目全名+该三件套所属版本号构造；
@@ -362,17 +359,50 @@ func (s *Service) RevokeToken(id int64) error {
 
 // ---------- 版本历史与回滚（单人版）----------
 
-// History 列出某密钥的版本元信息（倒序）。
+// History 列出账号文档的历史版本（倒序）。只返回该条目曾出现过的版本。
 func (s *Service) History(fullName string) ([]store.SecretVersion, error) {
-	sec, err := s.DB.GetSecret(fullName)
-	if err != nil {
-		return nil, err
+	vers, acct, _, err := s.AccountHistoryByItem(fullName)
+	if err == nil && acct != nil {
+		out := make([]store.SecretVersion, 0, len(vers))
+		for _, v := range vers {
+			out = append(out, store.SecretVersion{
+				SecretID: acct.ID, Version: v.Version, Cipher: v.Doc,
+				WrappedYou: v.WrappedYou, WrappedSvc: v.WrappedSvc,
+				Action: v.Action, CreatedAt: v.CreatedAt,
+			})
+		}
+		// 账号历史至少含当前版本（归档表在每次 save 时写入）
+		if len(out) == 0 {
+			out = append(out, store.SecretVersion{
+				SecretID: acct.ID, Version: acctVersion(acct), Cipher: acct.Doc,
+				WrappedYou: acct.WrappedYou, WrappedSvc: acct.WrappedSvc,
+				Action: "set", CreatedAt: acct.UpdatedAt,
+			})
+		}
+		return out, nil
+	}
+	sec, serr := s.DB.GetSecret(fullName)
+	if serr != nil {
+		return nil, serr
 	}
 	return s.DB.ListVersions(sec.ID)
 }
 
-// GetVersionValue 解密指定历史版本的值（useYou=true 走主密码，false 走服务路径）。
+// GetVersionValue 解密指定历史版本里该条目的值（文档优先，旧表兜底）。
 func (s *Service) GetVersionValue(fullName string, version int, useYou bool) (string, error) {
+	if acct, _, ferr := s.findAccountAndItemName(fullName); ferr == nil && acct != nil {
+		doc, derr := s.GetAccountVersionDoc(acct, version, useYou)
+		if derr != nil {
+			return "", derr
+		}
+		parts := strings.Split(fullName, "/")
+		want := parts[len(parts)-1]
+		it := doc.FindItem(want)
+		if it == nil {
+			return "", fmt.Errorf("版本 v%d 中没有条目 %s", version, want)
+		}
+		return it.Value, nil
+	}
 	sec, err := s.DB.GetSecret(fullName)
 	if err != nil {
 		return "", err
@@ -401,6 +431,12 @@ func (s *Service) GetVersionValue(fullName string, version int, useYou bool) (st
 // Rollback 把指定历史版本的值恢复为当前值（生成新版本，action=rollback，审计可追）。
 // 恢复走重新加密路径（新 DEK、新版本 AAD），不直接搬密文——保证版本连续且防替换。
 func (s *Service) Rollback(actor, fullName string, toVersion int) (int, error) {
+	if _, _, acct, ferr := s.findItem(fullName, true); ferr == nil && acct != nil {
+		return s.RollbackDocItem(actor, fullName, toVersion)
+	}
+	if acct, _, ferr := s.findAccountAndItemName(fullName); ferr == nil && acct != nil {
+		return s.RollbackDocItem(actor, fullName, toVersion)
+	}
 	val, err := s.GetVersionValue(fullName, toVersion, true)
 	if err != nil {
 		return 0, err
