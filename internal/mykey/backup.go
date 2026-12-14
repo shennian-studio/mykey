@@ -28,11 +28,11 @@ const (
 
 // BackupSettings 备份设置（可在网页设置页开关/调整）。
 type BackupSettings struct {
-	Enabled      bool   `json:"enabled"`       // 自动备份总开关
-	IntervalHours int   `json:"interval_hours"` // 自动备份间隔（小时）
-	Keep         int    `json:"keep"`           // 保留份数（新→旧）
-	IncludeRoot  bool   `json:"include_root"`   // 备份包是否打入 root.key
-	Dir          string `json:"dir"`            // 备份目录（空=库目录下 backups/）
+	Enabled       bool   `json:"enabled"`        // 自动备份总开关
+	IntervalHours int    `json:"interval_hours"` // 自动备份间隔（小时）
+	Keep          int    `json:"keep"`           // 保留份数（新→旧）
+	IncludeRoot   bool   `json:"include_root"`   // 备份包是否打入 root.key
+	Dir           string `json:"dir"`            // 备份目录（空=库目录下 backups/）
 }
 
 func DefaultBackupSettings() BackupSettings {
@@ -204,7 +204,7 @@ func (s *Service) CreateBackup(actor, kind string) (*BackupInfo, error) {
 		_ = s.DB.SetMeta(metaBackupLastAuto, []byte(fmt.Sprint(now)))
 	}
 	_ = s.DB.Audit(actor, "backup.create", name, now)
-	// 保留策略：只留最近 Keep 份（按文件名时间排序，时间戳命名天然有序）
+	// 轮转保留：最多 Keep 份，超出的旧备份自动删除（见 pruneBackups）
 	_ = s.pruneBackups(settings, dir)
 
 	sum := sha256.Sum256(buf.Bytes())
@@ -291,26 +291,41 @@ func (s *Service) DeleteBackup(actor, name string) error {
 	return nil
 }
 
+// pruneBackups 轮转：只保留最近 Keep 份（manual 与 auto 合并计数，按时间倒序），
+// 超出份数的文件从最旧开始删除，确保目录里备份总数恒不超过 Keep。
 func (s *Service) pruneBackups(settings BackupSettings, dir string) error {
-	if settings.Keep <= 0 {
-		return nil
+	keep := settings.Keep
+	if keep < 1 {
+		keep = 1
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
-	var names []string
+	type bak struct {
+		name string
+		mod  int64
+	}
+	var list []bak
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasPrefix(e.Name(), "mykey-") || !strings.HasSuffix(e.Name(), ".zip") {
 			continue
 		}
-		names = append(names, e.Name())
+		fi, err := e.Info()
+		if err != nil {
+			continue
+		}
+		list = append(list, bak{e.Name(), fi.ModTime().Unix()})
 	}
-	sort.Strings(names) // 名称含时间戳，字典序=时间序
-	for len(names) > settings.Keep {
-		old := names[0]
-		_ = os.Remove(filepath.Join(dir, old))
-		names = names[1:]
+	// 新→旧
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].mod != list[j].mod {
+			return list[i].mod > list[j].mod
+		}
+		return list[i].name > list[j].name
+	})
+	for i := keep; i < len(list); i++ {
+		_ = os.Remove(filepath.Join(dir, list[i].name))
 	}
 	return nil
 }

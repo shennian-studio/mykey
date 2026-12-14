@@ -182,6 +182,14 @@
   .checkrow{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:10px;font-size:13px;color:var(--ink2)}
   .checkrow label{display:inline-flex;align-items:center;gap:6px;margin:0;color:var(--ink2)}
   .checkrow input[type=checkbox]{width:auto;height:auto}
+  /* 文件选择框：原生 input 隐藏，自定义按钮 + 文件名（与 .btn 同高同边框） */
+  .filepick{display:flex;align-items:center;gap:10px;min-width:0}
+  .filepick input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+  .filepick-btn{flex:0 0 auto}
+  .filepick-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:13px var(--mono);color:var(--ink2)}
+  .filepick-name.empty{color:var(--dim);font-family:var(--sans)}
+  .filepick-clear{flex:0 0 auto;height:38px;padding:0 10px}
+  .filepick:focus-within .filepick-btn{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
   .secret-main{display:flex;align-items:center;gap:8px;min-width:0}
   .secret-name{font-family:var(--mono);font-weight:600;font-size:14.5px;word-break:break-all}
   .chip{font-family:var(--mono);font-size:11px;line-height:1.4;color:var(--ink2);border:1px solid var(--line2);border-radius:2px;padding:1px 6px;white-space:nowrap;flex:0 0 auto}
@@ -370,7 +378,13 @@
           <label>导入内容</label>
           <textarea id="importText" x-model="imp.text" rows="10" class="mono" placeholder="github|chentianxiong123|token|token|粘贴密钥值" style="width:100%;background:var(--paper2);color:var(--ink);border:1px solid var(--line2);border-radius:3px;padding:10px"></textarea>
           <div class="row" style="margin-top:10px;align-items:end">
-            <div style="flex:2"><label>文件（可选，读取到上方文本框）</label><input type="file" accept=".txt,.json,.csv" @change="importFile($event)"></div>
+            <div style="flex:2"><label>文件（可选，读取到上方文本框）</label>
+              <div class="filepick">
+                <label class="btn filepick-btn" for="importFileInput" tabindex="0">选择文件</label>
+                <input id="importFileInput" type="file" accept=".txt,.json,.csv" @change="importFile($event)">
+                <span class="filepick-name" :class="{empty: !imp.fileName}" x-text="imp.fileName || '未选择文件'"></span>
+                <button type="button" class="btn btn-text dimbtn filepick-clear" x-show="imp.fileName" @click="clearImportFile()">清除</button>
+              </div></div>
             <button type="button" class="btn" @click="parseImportPreview()">解析预览</button>
             <button type="submit" class="btn btn-primary narrow" :disabled="imp.busy || !imp.text" x-text="imp.busy ? '导入中…' : '开始导入'"></button>
           </div>
@@ -818,7 +832,7 @@ function mykeyApp(){
     rowMenu:{open:false, full:'', x:0, y:0, pinned:false},
     editModal:{open:false, full:'', name:'', group:'', kind:'apikey', accountLabel:'', account:'', note:'', value:'', show:false, busy:false, err:''},
     storeModal:{open:false},
-    imp:{text:'', busy:false, err:'', lines:[], summary:'', done:''},
+    imp:{text:'', busy:false, err:'', lines:[], summary:'', done:'', fileName:''},
     keysOpen:false, kbdIdx:-1,
     gen:{on:false, lower:true, upper:true, digits:true, symbols:true, len:24, value:''},
     form:{name:'',group:'',kind:'apikey',accountLabel:'',account:'',note:'',value:''},
@@ -1268,9 +1282,14 @@ function mykeyApp(){
     },
     importFile(ev){
       const f=ev.target.files && ev.target.files[0]; if(!f) return;
+      this.imp.fileName=f.name;
       const r=new FileReader();
-      r.onload=()=>{ this.imp.text=String(r.result||''); this.imp.err=''; this.imp.lines=[]; this.imp.summary=''; this.imp.done=''; this.parseImportPreview(); };
+      r.onload=()=>{ this.imp.text=String(r.result||''); this.imp.err=''; this.imp.lines=[]; this.imp.summary=''; this.imp.done=''; this.parseImportPreview(); this.$nextTick(()=>{ const ta=document.getElementById('importText'); if(ta) ta.focus(); }); };
       r.readAsText(f);
+    },
+    clearImportFile(){
+      this.imp.fileName='';
+      const el=document.getElementById('importFileInput'); if(el) el.value='';
     },
     parseImportLine(raw){
       const t=String(raw||'').trim(); if(!t) return null;
