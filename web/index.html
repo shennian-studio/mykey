@@ -372,13 +372,16 @@
             <div><label>分组</label><input x-model="form.group" placeholder="如 cloudflare/prod"></div>
             <div><label>类型</label>
               <select x-model="form.kind">
-                <option value="api_key">api_key</option>
+                <option value="apikey">apikey</option>
                 <option value="password">password</option>
                 <option value="token">token</option>
-                <option value="secret">secret</option>
+                <option value="ssh_key">ssh_key</option>
+                <option value="cert">cert</option>
                 <option value="conn">conn</option>
+                <option value="secret">secret</option>
               </select>
             </div>
+            <div><label>账号</label><input x-model="form.account" placeholder="可空，如 chentianxiong123"></div>
             <div><label>备注</label><input x-model="form.note" placeholder="可选"></div>
           </div>
           <div class="row" style="margin-top:14px;align-items:end">
@@ -579,13 +582,16 @@
             <div><label>分组</label><input x-model="editModal.group" placeholder="分组"></div>
             <div><label>类型</label>
               <select x-model="editModal.kind">
-                <option value="api_key">api_key</option>
+                <option value="apikey">apikey</option>
                 <option value="password">password</option>
                 <option value="token">token</option>
-                <option value="secret">secret</option>
+                <option value="ssh_key">ssh_key</option>
+                <option value="cert">cert</option>
                 <option value="conn">conn</option>
+                <option value="secret">secret</option>
               </select>
             </div>
+            <div><label>账号</label><input x-model="editModal.account" placeholder="可空"></div>
             <div><label>备注</label><input x-model="editModal.note" placeholder="可选"></div>
           </div>
           <div class="row" style="margin-top:14px;align-items:end">
@@ -774,10 +780,10 @@ function mykeyApp(){
     bk:{enabled:false, interval_hours:24, keep:10, include_root:true, dir:'', list:[], busy:false, err:'', loaded:false},
     drawer:{open:false,title:'',sub:'',group:'',kind:'',version:0,pinned:false,note:'',updated_at:0,value:''},
     rowMenu:{open:false, full:'', x:0, y:0, pinned:false},
-    editModal:{open:false, full:'', name:'', group:'', kind:'api_key', note:'', value:'', show:false, busy:false, err:''},
+    editModal:{open:false, full:'', name:'', group:'', kind:'apikey', account:'', note:'', value:'', show:false, busy:false, err:''},
     keysOpen:false, kbdIdx:-1,
     gen:{on:false, lower:true, upper:true, digits:true, symbols:true, len:24, value:''},
-    form:{name:'',group:'',kind:'api_key',note:'',value:''},
+    form:{name:'',group:'',kind:'apikey',account:'',note:'',value:''},
     modal:{
       view:{open:false,title:'',value:''},
       hist:{open:false,title:'',current:0,items:[]}
@@ -1132,7 +1138,7 @@ function mykeyApp(){
     },
     setPerPage(){ this.page=1; this.loadPage(); this.replaceHash(); },
     resetForm(){
-      this.form={name:'',group:'',kind:'api_key',note:'',value:''};
+      this.form={name:'',group:'',kind:'apikey',account:'',note:'',value:''};
       this.editing=false; this.showVal=false;
     },
     fillForm(full){
@@ -1150,7 +1156,7 @@ function mykeyApp(){
       const nm = i>=0 ? full.slice(i+1) : full;
       const grp = i>=0 ? full.slice(0,i) : '';
       // 先用占位打开弹窗（加载中），避免点了没反应
-      this.editModal = {open:true, full, name:nm, group:grp, kind:'api_key', note:'', value:'', show:false, busy:true, err:''};
+      this.editModal = {open:true, full, name:nm, group:grp, kind:'apikey', account:'', note:'', value:'', show:false, busy:true, err:''};
       try{
         const [rv, rl] = await Promise.all([
           fetch('/api/secrets/'+encodeURIComponent(full)),
@@ -1158,15 +1164,16 @@ function mykeyApp(){
         ]);
         const dv = await rv.json().catch(()=>({}));
         if(!rv.ok){ this.editModal.err=(dv&&dv.error)||'读取失败'; this.editModal.busy=false; return; }
-        let kind='api_key', note='';
+        let kind='apikey', note='', account='';
         try{
           const dl = await rl.json().catch(()=>null);
           const hit = dl && dl.items ? dl.items.find(x=>x.full_name===full) : null;
-          if(hit){ kind=hit.kind||kind; note=hit.note||''; }
+          if(hit){ kind=(hit.kind==='api_key'?'apikey':(hit.kind||kind)); note=hit.note||''; account=hit.account||''; }
         }catch(e){}
         if(this.editModal.full!==full) return;
         this.editModal.value = dv.value || '';
         this.editModal.kind = kind;
+        this.editModal.account = account;
         this.editModal.note = note;
         this.editModal.busy = false;
         this.$nextTick(()=>{ const el=document.querySelector('.modal input[x-model="editModal.name"]'); if(el){ el.focus(); el.select(); } });
@@ -1183,7 +1190,7 @@ function mykeyApp(){
       if(!m.name || !m.value) return;
       m.busy=true; m.err='';
       try{
-        const r = await fetch('/api/secrets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:m.name.trim(), group:m.group.trim(), kind:m.kind||'secret', note:m.note.trim(), value:m.value})});
+        const r = await fetch('/api/secrets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:m.name.trim(), group:m.group.trim(), kind:m.kind||'secret', account:(m.account||'').trim(), note:m.note.trim(), value:m.value})});
         const d = await r.json().catch(()=>({}));
         if(!r.ok){ m.err=d.error||'保存失败'; m.busy=false; return; }
         const renamed = (m.group?m.group+'/':'')+m.name !== m.full;
@@ -1201,7 +1208,7 @@ function mykeyApp(){
     async save(){
       this.busy=true;
       try{
-        const body = {name:this.form.name.trim(), group:this.form.group.trim(), kind:this.form.kind||'secret',
+        const body = {name:this.form.name.trim(), group:this.form.group.trim(), kind:this.form.kind||'secret', account:(this.form.account||'').trim(),
                       note:this.form.note.trim(), value:this.form.value};
         const r = await fetch('/api/secrets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
         const d = await r.json().catch(()=>({}));

@@ -128,10 +128,48 @@ func (s *Service) Unlocked() bool { return len(s.kekYou) == 32 }
 // SetSecret 加密并存一条（kind/note/group 明文存，value 密文）。
 // name 支持全名 "group/name" 形式；也可用 group 参数单独指定（参数优先）。
 func (s *Service) SetSecret(actor, name, kind, note, value string) error {
-	return s.SetSecretGrouped(actor, "", name, kind, note, value)
+	return s.SetSecretGrouped(actor, "", name, kind, "", note, value)
 }
 
-func (s *Service) SetSecretGrouped(actor, group, name, kind, note, value string) error {
+// SetSecretFields 结构化写入：site=站点单词（组名），kind=类型词，account=账号（可空）。
+// 条目名 name 只是展示键：写入时由调用方传入（通常等于类型词或类型-账号组合），
+// 本函数只做校验与落字段，不猜账号、不补序号。
+func (s *Service) SetSecretFields(actor, site, name, kind, account, note, value string) error {
+	if site == "" {
+		return errors.New("site（站点/组名）不能为空：请用单个单词，如 github")
+	}
+	if name == "" {
+		return errors.New("条目名不能为空")
+	}
+	if kind == "" {
+		kind = "secret"
+	}
+	return s.SetSecretGrouped(actor, site, name, kind, account, note, value)
+}
+
+// NormalizeKind 把类型词收敛到规范集合，避免 api-key/apikey 混写。
+func NormalizeKind(k string) string {
+	switch k {
+	case "", "secret":
+		return "secret"
+	case "password", "passwd", "pwd":
+		return "password"
+	case "apikey", "api_key", "api", "key":
+		return "apikey"
+	case "token", "pat":
+		return "token"
+	case "ssh_key", "sshkey", "ssh":
+		return "ssh_key"
+	case "cert", "certificate":
+		return "cert"
+	case "conn", "connection", "dsn":
+		return "conn"
+	default:
+		return k
+	}
+}
+
+func (s *Service) SetSecretGrouped(actor, group, name, kind, account, note, value string) error {
 	if !s.Unlocked() {
 		return errors.New("未解锁")
 	}
@@ -173,7 +211,8 @@ func (s *Service) SetSecretGrouped(actor, group, name, kind, note, value string)
 	if err != nil {
 		return err
 	}
-	sec := &store.Secret{Name: name, Group: group, Kind: kind, Note: note, Cipher: ct, WrappedYou: wYou, WrappedSvc: wSvc, Version: newVersion, CreatedAt: createdAt, UpdatedAt: now}
+	kind = NormalizeKind(kind)
+	sec := &store.Secret{Name: name, Group: group, Kind: kind, Account: account, Note: note, Cipher: ct, WrappedYou: wYou, WrappedSvc: wSvc, Version: newVersion, CreatedAt: createdAt, UpdatedAt: now}
 	if err := s.DB.UpsertSecret(sec); err != nil {
 		return err
 	}
@@ -346,7 +385,7 @@ func (s *Service) Rollback(actor, fullName string, toVersion int) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := s.SetSecretGrouped(actor, sec.Group, sec.Name, sec.Kind, sec.Note, val); err != nil {
+	if err := s.SetSecretGrouped(actor, sec.Group, sec.Name, sec.Kind, sec.Account, sec.Note, val); err != nil {
 		return 0, err
 	}
 	// SetSecretGrouped 已把本次写入记为普通 set；再补一条 rollback 审计指向源版本。

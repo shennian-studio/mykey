@@ -140,7 +140,7 @@ func runTUI() {
 				fmt.Println("值不能为空")
 				continue
 			}
-			if err := svc.SetSecretGrouped("you(tui)", group, name, kind, note, val); err != nil {
+			if err := svc.SetSecretGrouped("you(tui)", group, name, kind, "", note, val); err != nil {
 				fmt.Println("错误:", err)
 			} else {
 				fmt.Printf("✅ 已保存 %s\n", name)
@@ -161,7 +161,7 @@ func runTUI() {
 					continue
 				}
 				sec, _ := svc.DB.GetSecret(name)
-				if err := svc.SetSecretGrouped("you(tui)", sec.Group, sec.Name, sec.Kind, sec.Note, newVal); err != nil {
+				if err := svc.SetSecretGrouped("you(tui)", sec.Group, sec.Name, sec.Kind, sec.Account, sec.Note, newVal); err != nil {
 					fmt.Println("错误:", err)
 				} else {
 					fmt.Printf("✅ 已更新 %s\n", name)
