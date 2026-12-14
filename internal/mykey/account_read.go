@@ -141,7 +141,7 @@ func (s *Service) ListFlatItems(q, sortBy, group string, pinnedOnly bool, useYou
 }
 
 // ListPageDocs 分页后的条目列表 + 站点计数（边栏树只跟随 q，不跟随站点筛选）。
-func (s *Service) ListPageDocs(q, sortBy, group string, pinnedOnly bool, limit, offset int, useYou bool) ([]FlatItem, int, map[string]int, error) {
+func (s *Service) ListPageDocs(q, sortBy, group, account string, pinnedOnly bool, limit, offset int, useYou bool) ([]FlatItem, int, map[string]map[string]int, error) {
 	if offset < 0 {
 		offset = 0
 	}
@@ -152,16 +152,31 @@ func (s *Service) ListPageDocs(q, sortBy, group string, pinnedOnly bool, limit, 
 	if err != nil {
 		return nil, 0, nil, err
 	}
+	if account != "" {
+		filtered := make([]FlatItem, 0, len(all))
+		for _, it := range all {
+			if it.AccountLabel == account {
+				filtered = append(filtered, it)
+			}
+		}
+		all = filtered
+	}
 	total := len(all)
-	// 站点计数：同一 q 下全量（不带 group/pinned 过滤）
-	counts := map[string]int{}
+	// 站点→账号计数：同一 q 下全量（不带 group/account/pinned 过滤）；
+	// 账号标签为空时落在 "" 键上，前端据此决定站点是不是父节点。
+	counts := map[string]map[string]int{}
 	{
 		full, err := s.ListFlatItems(q, sortBy, "", false, useYou)
 		if err != nil {
 			return nil, 0, nil, err
 		}
 		for _, it := range full {
-			counts[it.Site]++
+			m := counts[it.Site]
+			if m == nil {
+				m = map[string]int{}
+				counts[it.Site] = m
+			}
+			m[it.AccountLabel]++
 		}
 	}
 	if offset > total {

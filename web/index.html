@@ -61,7 +61,7 @@
   /* 章节：不做卡片，用编号 + 发丝线区隔（账本感） */
   section{margin-bottom:26px;flex:0 0 auto}
   /* 列表区占满剩余高度：头部+搜索+分页固定，只有列表体滚动 */
-  .list-section{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;margin-bottom:0}
+  .list-section{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;margin-bottom:0;--list-cols:minmax(200px,1.5fr) 108px 150px minmax(140px,1fr) 148px}
   /* 全部页：左分组边栏 + 右主区 */
   .list-layout{display:grid;grid-template-columns:196px minmax(0,1fr);gap:22px;flex:1 1 auto;min-height:0;align-items:stretch}
   .side-panel{border-right:1px solid var(--line);padding-right:16px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
@@ -122,12 +122,15 @@
      行布局：左侧名称+徽标 | 右侧（日期/备注 与 操作按钮同一行右对齐），不再错位到第二行 */
   .group-head{display:flex;align-items:baseline;gap:10px;margin:22px 0 4px;padding-bottom:5px;border-bottom:1px solid var(--line)}
   .group-head:first-child{margin-top:0}
-  .acct-head{padding:6px 2px 2px 14px}
+  .tag-acct{flex:0 0 auto;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:11px var(--mono);color:var(--dim);border:1px solid var(--line2);border-radius:2px;padding:1px 6px;margin-left:8px}
   .acct-name{font-family:var(--mono);font-size:12px;color:var(--dim)}
   .group-name{font-family:var(--mono);font-size:12.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2)}
   .group-count{font-family:var(--mono);font-size:11.5px;color:var(--dim)}
-  /* 固定列：名称(弹性截断) | 类型徽章 | 日期 | 备注(弹性截断) | 操作(定宽右对齐)，列位恒定对齐 */
-  .secret-row{display:grid;grid-template-columns:minmax(180px,1.4fr) 92px 168px minmax(120px,1fr) 136px;column-gap:14px;align-items:center;padding:10px 2px;border-bottom:1px solid var(--line)}
+  /* 固定列：名称(弹性截断) | 类型徽章 | 日期 | 备注(弹性截断) | 操作(定宽右对齐)，列位恒定对齐。
+     表头与数据行共用同一列模板(--list-cols)，保证逐列对齐。 */
+  .list-head{display:grid;grid-template-columns:var(--list-cols);column-gap:14px;align-items:center;padding:8px 2px;border-bottom:1px solid var(--line2);color:var(--dim);font:11px var(--mono);letter-spacing:.08em;text-transform:uppercase;position:sticky;top:0;background:var(--paper);z-index:2}
+  .list-head span:last-child{text-align:right}
+  .secret-row{display:grid;grid-template-columns:var(--list-cols);column-gap:14px;align-items:center;padding:10px 2px;border-bottom:1px solid var(--line)}
   .secret-row:hover{background:var(--paper2)}
   .secret-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
   .secret-row.kbd{box-shadow:inset 0 0 0 2px var(--accent)}
@@ -260,7 +263,7 @@
   /* 平板（≤900）：边栏变窄，工具栏允许换行 */
   @media (max-width:900px){
     .list-layout{grid-template-columns:168px minmax(0,1fr);gap:16px}
-    .secret-row{grid-template-columns:minmax(150px,1.4fr) 92px 150px minmax(80px,1fr) 132px}
+    .list-section{--list-cols:minmax(140px,1.4fr) 96px 140px minmax(90px,1fr) 128px}
   }
   /* 手机（≤640）：顶栏两行、边栏横向、行上下结构、分页上下两行 */
   @media (max-width:640px){
@@ -282,8 +285,10 @@
     .searchbox{flex:1 1 100%;max-width:none}
     .toolbar select{height:42px}
     .toolbar .btn{height:42px}
-    /* 秘密行：上下两层，操作在右上固定位 */
-    .secret-row{grid-template-columns:minmax(0,1fr) 88px 40px;grid-template-rows:auto auto;column-gap:10px;padding:12px 2px}
+    /* 秘密行：上下两层，操作在右上固定位；表头在手机上隐藏 */
+    .list-section{--list-cols:minmax(0,1fr) 88px 40px}
+    .list-head{display:none}
+    .secret-row{grid-template-columns:var(--list-cols);grid-template-rows:auto auto;column-gap:10px;padding:12px 2px}
     .secret-main{grid-column:1;grid-row:1}
     .secret-kind{grid-column:2;grid-row:1}
     .secret-actions{grid-column:3;grid-row:1}
@@ -401,9 +406,9 @@
           <aside class="side-panel">
             <div class="side-title">分组</div>
             <div class="side-tree tree-list">
-              <button type="button" class="tree-item side-all" :class="{on: groupFilter===''}" @click="setGroup('')"><span class="tn">全部</span><span class="tc" x-text="total"></span></button>
+              <button type="button" class="tree-item side-all" :class="{on: !groupFilter && !accountFilter}" @click="setGroup('','')"><span class="tn">全部</span><span class="tc" x-text="total"></span></button>
               <template x-for="t in visibleTree()" :key="t.path">
-                <button type="button" class="tree-item" :class="{on: groupFilter===t.path, parent: t.hasChildren}" :style="'padding-left:'+(10+t.depth*18)+'px'" @click="onTreeClick(t)"><span class="caret" x-show="t.hasChildren" x-text="isExpanded(t.path) ? '▾' : '▸'"></span><span class="tn" x-text="t.label"></span><span class="tc" x-text="t.count"></span></button>
+                <button type="button" class="tree-item" :class="{on: isTreeOn(t), parent: t.hasChildren}" :style="'padding-left:'+(10+t.depth*18)+'px'" @click="onTreeClick(t)"><span class="caret" x-show="t.hasChildren" x-text="isExpanded(t.path) ? '▾' : '▸'"></span><span class="tn" x-text="t.label"></span><span class="tc" x-text="t.count"></span></button>
               </template>
             </div>
           </aside>
@@ -414,7 +419,7 @@
             <button type="button" class="search-clear" x-show="query" @click="clearQuery()" title="清除搜索">×</button>
           </div>
           <button type="button" class="btn fav-toggle" :class="{on: pinnedOnly}" @click="toggleFavFilter()" :title="pinnedOnly ? '取消仅看收藏' : '仅显示收藏'">⭐</button>
-          <span class="flt-tag" x-show="groupFilter"><span x-text="groupFilter"></span><button type="button" class="flt-x" @click="setGroup('')" title="清除分组筛选">×</button></span>
+          <span class="flt-tag" x-show="groupFilter || accountFilter"><span x-text="accountFilter ? (groupFilter+'/'+accountFilter) : groupFilter"></span><button type="button" class="flt-x" @click="setGroup('','')" title="清除筛选">×</button></span>
           <label class="dim" style="display:inline-flex;align-items:center;gap:6px;margin:0">排序
             <select x-model="sortBy" @change="setSort()" style="width:auto;height:38px">
               <option value="">名称（分组）</option><option value="name">名称</option><option value="updated">最近更新</option><option value="created">最近创建</option>
@@ -777,7 +782,7 @@ function mykeyApp(){
     initialized:false, unlocked:false, busy:false, errText:'',
     password:'', query:'', showVal:false, editing:false, route:'store',
     page:1, perPage:50, total:0, loading:false, _searchTimer:null, _routeInit:false,
-    sortBy:'', groupFilter:'', pinnedOnly:false, tree:[], treeOpen:false, expandedSet:{}, pinnedMap:{}, composing:false,
+    sortBy:'', groupFilter:'', accountFilter:'', pinnedOnly:false, tree:[], treeOpen:false, expandedSet:{}, pinnedMap:{}, composing:false,
         bk:{enabled:false, interval_hours:24, keep:10, include_root:true, dir:'', resolved_dir:'', last_auto_at:0, last_manual_at:0, next_auto_at:0, list:[], busy:false, err:'', loaded:false},
     drawer:{open:false,title:'',sub:'',group:'',kind:'',version:0,pinned:false,accountLabel:'',account:'',note:'',updated_at:0,value:''},
     rowMenu:{open:false, full:'', x:0, y:0, pinned:false},
@@ -841,7 +846,7 @@ function mykeyApp(){
               pinnedCompat: h.startsWith('fav'),
               page: isNaN(page)||page<1?1:page,
               perPage: isNaN(perPage)||perPage<1?50:perPage,
-              q: p.get('q')||'', sort: p.get('sort')||'', group: p.get('group')||'', pinned: p.get('pinned')==='1'};
+              q: p.get('q')||'', sort: p.get('sort')||'', group: p.get('group')||'', account: p.get('account')||'', pinned: p.get('pinned')==='1'};
     },
     buildHash(route){
       if(route==='settings') return '#/settings';
@@ -852,6 +857,7 @@ function mykeyApp(){
         const q=(this.query||'').trim(); if(q) p.set('q',q);
         if(this.sortBy) p.set('sort',this.sortBy);
         if(this.groupFilter) p.set('group',this.groupFilter);
+        if(this.accountFilter) p.set('account',this.accountFilter);
         if(this.pinnedOnly) p.set('pinned','1');
         const qs=p.toString();
         return '#/list'+(qs?'?'+qs:'');
@@ -875,7 +881,7 @@ function mykeyApp(){
     navigate(route){
       const target=this.buildHash(route);
       if(location.hash===target){
-        if(route==='list') this.applyRoute({route, page:this.page, perPage:this.perPage, q:this.query, sort:this.sortBy, group:this.groupFilter, pinned:this.pinnedOnly}, false);
+        if(route==='list') this.applyRoute({route, page:this.page, perPage:this.perPage, q:this.query, sort:this.sortBy, group:this.groupFilter, account:this.accountFilter, pinned:this.pinnedOnly}, false);
         else this.applyRoute({route}, false);
         return;
       }
@@ -886,7 +892,7 @@ function mykeyApp(){
       if(r.route==='list'){
         this.page=r.page||1; this.perPage=r.perPage||50;
         if(typeof r.q==='string') this.query=r.q;
-        this.sortBy=r.sort||''; this.groupFilter=r.group||''; this.pinnedOnly = !!(r.pinned || r.pinnedCompat);
+        this.sortBy=r.sort||''; this.groupFilter=r.group||''; this.accountFilter=r.account||''; this.pinnedOnly = !!(r.pinned || r.pinnedCompat);
         this.syncNav();
         this.page= this.page<1?1:this.page;
         const el=document.getElementById('secretList'); if(el) el.scrollTop=0;
@@ -921,7 +927,7 @@ function mykeyApp(){
       // 直接用 htmx.ajax 拉片段并替换 #secretList，携带当前 q/page/per_page，避免依赖 trigger 序列化。
       const el = document.getElementById('secretList'); if(!el || !window.htmx) return;
       if(this.route!=='list') return;
-      const params = new URLSearchParams({q:(this.query||'').trim(), group:this.groupFilter||'', pinned:this.pinnedOnly?'1':'', sort:this.sortBy||'', page:String(this.page), per_page:String(this.perPage)});
+      const params = new URLSearchParams({q:(this.query||'').trim(), group:this.groupFilter||'', account:this.accountFilter||'', pinned:this.pinnedOnly?'1':'', sort:this.sortBy||'', page:String(this.page), per_page:String(this.perPage)});
       this.loading = true;
       const done = ()=>{ this.loading=false; this.syncPagerFromDom(); this.applySearchFilter(); this.markKbd(); };
       try{
@@ -950,6 +956,7 @@ function mykeyApp(){
       const q=(this.query||'').trim().toLowerCase();
       const wrap=document.getElementById('secretList'); if(!wrap) return;
       const g = this.groupFilter || '';
+      const a = this.accountFilter || '';
       let anyGroupVisible = {};
       wrap.querySelectorAll('.secret-row[data-full]').forEach(row=>{
         const hay=(row.dataset.search||'').toLowerCase();
@@ -957,24 +964,12 @@ function mykeyApp(){
         const site=(row.dataset.site||'');
         const hitQ = !q || hay.includes(q);
         const hitG = !g || site===g || site.startsWith(g+'/');
-        const hit = hitQ && hitG;
+        const hitA = !a || (row.dataset.acct||'')===a;
+        const hit = hitQ && hitG && hitA;
         row.style.display = hit ? '' : 'none';
         if(hit) anyGroupVisible[site]=true;
       });
       wrap.querySelectorAll('.group-head').forEach(h=>{ h.style.display = anyGroupVisible[h.dataset.group] ? '' : 'none'; });
-      // 账号头：紧随其后到下一行/下一账号头之间无可见行时隐藏
-      const kids=[...wrap.children];
-      kids.forEach((el,i)=>{
-        if(!el.classList.contains('acct-head')) return;
-        let vis=false;
-        for(let j=i+1;j<kids.length;j++){
-          const n=kids[j];
-          if(n.classList.contains('acct-head')) break;
-          if(n.classList.contains('secret-row') && n.style.display!=='none'){ vis=true; break; }
-          if(n.classList.contains('group-head')) break;
-        }
-        el.style.display = vis ? '' : 'none';
-      });
       const empty=document.getElementById('searchEmpty');
       if(empty) empty.style.display = q && !Object.keys(anyGroupVisible).length ? '' : 'none';
       this.kbdIdx=-1; this.markKbd();
@@ -1008,14 +1003,15 @@ function mykeyApp(){
       this.pinnedMap=Object.assign({}, this.pinnedMap, pm);
     },
     buildTree(counts){
-      const keys=Object.keys(counts||{}).sort();
-      const prefixes=new Set();
-      keys.forEach(g=>{ if(!g) return; const parts=g.split('/'); for(let i=1;i<=parts.length;i++) prefixes.add(parts.slice(0,i).join('/')); });
+      // counts: {站点: {"": 直属条目数, "账号标签": n, ...}}——账号是站点下一级分组
+      const sites=Object.keys(counts||{}).sort();
       const list=[];
-      [...prefixes].sort().forEach(path=>{
-        let c=0, direct=0; keys.forEach(g=>{ if(g===path) direct+=(counts[g]||0); if(g===path || g.startsWith(path+'/')) c+=(counts[g]||0); });
-        const segs=path.split('/'); const depth=segs.length-1;
-        list.push({path, label: segs[segs.length-1], depth, count:c, direct, hasChildren: [...prefixes].some(x=>x.startsWith(path+'/'))});
+      sites.forEach(site=>{
+        const m=counts[site]||{};
+        const kids=Object.keys(m).filter(l=>l).sort();
+        let sum=0; Object.keys(m).forEach(l=>{ sum+=(m[l]||0); });
+        list.push({path:site, label:site||'未分组', depth:0, count:sum, hasChildren:kids.length>0});
+        kids.forEach(l=>{ list.push({path:site+'/'+l, label:l, depth:1, count:m[l]||0, hasChildren:false}); });
       });
       this.tree=list;
     },
@@ -1035,6 +1031,11 @@ function mykeyApp(){
       }
       return out;
     },
+    isTreeOn(t){
+      const i=t.path.indexOf('/');
+      if(i>0) return this.groupFilter===t.path.slice(0,i) && this.accountFilter===t.path.slice(i+1);
+      return this.groupFilter===t.path && !this.accountFilter;
+    },
     onTreeClick(t){
       if(t.hasChildren){
         // 父组只切换展开，不改筛选——避免“点一下跳走了”
@@ -1043,13 +1044,23 @@ function mykeyApp(){
         return;
       }
       // 叶子：点选筛选；再点一次已选叶子则取消筛选回全部
-      if(this.groupFilter===t.path) this.setGroup('');
-      else this.setGroup(t.path);
+      const i=t.path.indexOf('/');
+      if(i>0){
+        const site=t.path.slice(0,i), acct=t.path.slice(i+1);
+        if(this.groupFilter===site && this.accountFilter===acct) this.setGroup('','');
+        else this.setGroup(site,acct);
+        return;
+      }
+      if(this.groupFilter===t.path && !this.accountFilter) this.setGroup('','');
+      else this.setGroup(t.path,'');
     },
-    setGroup(g){
+    setGroup(g,a){
       this.groupFilter=g||'';
-      this.applySearchFilter();
-      this.toast(g ? ('已筛选分组：'+g) : '已显示全部分组');
+      this.accountFilter=a||'';
+      this.page=1;
+      this.loadPage();
+      this.replaceHash();
+      this.toast(a ? ('已筛选账号：'+a) : (g ? ('已筛选分组：'+g) : '已显示全部'));
     },
     toggleFavFilter(){
       this.pinnedOnly=!this.pinnedOnly;

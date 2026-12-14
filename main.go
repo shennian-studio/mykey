@@ -775,9 +775,10 @@ func cmdWeb(args []string) {
 		q := r.URL.Query().Get("q")
 		sortBy := r.URL.Query().Get("sort")
 		groupF := r.URL.Query().Get("group")
+		accountF := r.URL.Query().Get("account")
 		pinnedOnly := r.URL.Query().Get("pinned") == "1"
 		page, perPage, offset := parsePaging(r.URL.Query())
-		secs, total, counts, err := svc.ListPageDocs(q, sortBy, groupF, pinnedOnly, perPage, offset, true)
+		secs, total, counts, err := svc.ListPageDocs(q, sortBy, groupF, accountF, pinnedOnly, perPage, offset, true)
 		if err != nil {
 			writeErr(w, 500, err.Error())
 			return
@@ -799,8 +800,16 @@ func cmdWeb(args []string) {
 			fmt.Fprintf(w, `<div id="tree-meta" hidden>%s</div>`, groupCountsJSON(counts))
 			return
 		}
+	// 表头行：与数据行共用同一网格列，吸顶并逐列对齐
+		_, _ = w.Write([]byte(`<div class="list-head"><span>条目</span><span>类型</span><span>更新时间</span><span>备注</span><span>操作</span></div>`))
+		siteTotal := func(site string) int {
+			n := 0
+			for _, c := range counts[site] {
+				n += c
+			}
+			return n
+		}
 		lastG := "\x00unset"
-		lastA := "\x00unset"
 		for _, s := range secs {
 			ver := s.Version
 			if ver <= 0 {
@@ -809,32 +818,43 @@ func cmdWeb(args []string) {
 			siteKey := s.Site
 			if siteKey != lastG {
 				lastG = siteKey
-				lastA = "\x00unset"
 				label := siteKey
 				if label == "" {
 					label = "未分组"
 				}
-				fmt.Fprintf(w, `<div class="group-head" data-group="%s"><span class="group-name">%s</span><span class="group-count">%d</span></div>`,
-					html.EscapeString(siteKey), html.EscapeString(label), counts[siteKey])
-			}
-			acctKey := s.AccountLabel
-			if acctKey != lastA {
-				lastA = acctKey
-				if acctKey != "" {
-					fmt.Fprintf(w, `<div class="acct-head" data-acct="%s"><span class="acct-name">%s</span></div>`,
-						html.EscapeString(acctKey), html.EscapeString(acctKey))
+				head := siteTotal(siteKey)
+				if accountF != "" {
+					head = total
 				}
+				fmt.Fprintf(w, `<div class="group-head" data-group="%s"><span class="group-name">%s</span><span class="group-count">%d</span></div>`,
+					html.EscapeString(siteKey), html.EscapeString(label), head)
 			}
 			pinMark := ""
 			if s.Pinned {
 				pinMark = `<span class="chip chip-pin" title="已收藏">已收藏</span>`
 			}
+			// 类型小片单元格始终渲染（固定列宽保证列对齐）；名字与类型相同只隐藏小片内容，不移位
+			kindText := html.EscapeString(s.Kind)
+			if strings.EqualFold(strings.TrimSpace(s.Kind), s.Name) {
+				kindText = ""
+			}
+			kindChip := `<div class="secret-kind">`
+			if kindText != "" {
+				kindChip += `<span class="chip">` + kindText + `</span>`
+			}
+			kindChip += `</div>`
+			// 账号标签并入行内小标签（仅未按账号过滤时显示，过滤时整页都是同一账号）
+			acctTag := ""
+			if accountF == "" && s.AccountLabel != "" {
+				acctTag = `<span class="tag-acct" title="账号标签">` + html.EscapeString(s.AccountLabel) + `</span>`
+			}
 			fmt.Fprintf(w, `<div class="secret-row" data-full="%s" data-search="%s" data-ver="%d" data-site="%s" data-acct="%s" data-account="%s" data-kind="%s" tabindex="0">
 				<div class="secret-main" title="%s">
 					<span class="secret-name">%s</span>
 					%s
+					%s
 				</div>
-				<div class="secret-kind"><span class="chip">%s</span></div>
+				%s
 				<div class="secret-date">%s</div>
 				<div class="secret-note-cell"><span class="secret-note" title="%s">%s</span></div>
 				<div class="secret-actions">
@@ -853,7 +873,8 @@ func cmdWeb(args []string) {
 				html.EscapeString(s.Name),
 				html.EscapeString(s.Name),
 				pinMark,
-				html.EscapeString(s.Kind),
+				acctTag,
+				kindChip,
 				html.EscapeString(crypto.FormatTime(s.UpdatedAt)),
 				html.EscapeString(s.Note),
 				html.EscapeString(s.Note),
@@ -911,7 +932,7 @@ func cmdWeb(args []string) {
 			}
 			q := qv.Get("q")
 			page, perPage, offset := parsePaging(qv)
-			secs, total, _, err := svc.ListPageDocs(q, qv.Get("sort"), "", false, perPage, offset, true)
+			secs, total, _, err := svc.ListPageDocs(q, qv.Get("sort"), "", "", false, perPage, offset, true)
 			if err != nil {
 				writeErr(w, 500, err.Error())
 				return
@@ -1194,9 +1215,9 @@ func parsePaging(q url.Values) (page, perPage, offset int) {
 // groupCountsJSON 把分组计数编码为 JSON 文本（供前端建树；空组键保留）。
 // 用标准 JSON 编码：前端 textContent 取出后可直接 JSON.parse（切勿再 html.EscapeString，
 // 否则引号会变成 &#34; 导致解析失败）。
-func groupCountsJSON(counts map[string]int) string {
+func groupCountsJSON(counts map[string]map[string]int) string {
 	if counts == nil {
-		counts = map[string]int{}
+		counts = map[string]map[string]int{}
 	}
 	b, err := json.Marshal(counts)
 	if err != nil {
