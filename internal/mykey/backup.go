@@ -30,9 +30,14 @@ const (
 type BackupSettings struct {
 	Enabled       bool   `json:"enabled"`        // 自动备份总开关
 	IntervalHours int    `json:"interval_hours"` // 自动备份间隔（小时）
-	Keep          int    `json:"keep"`           // 保留份数（新→旧）
+	Keep          int    `json:"keep"`           // 保留份数（新→旧，超出自动删旧轮转）
 	IncludeRoot   bool   `json:"include_root"`   // 备份包是否打入 root.key
-	Dir           string `json:"dir"`            // 备份目录（空=库目录下 backups/）
+	Dir           string `json:"dir"`            // 备份目录（空=库目录下 backups/；相对路径按当前工作目录解析）
+	// 以下为只读回显字段（保存时忽略，仅 GET 时填充）
+	ResolvedDir  string `json:"resolved_dir,omitempty"`   // 实际生效的绝对目录
+	LastAutoAt   int64  `json:"last_auto_at,omitempty"`   // 上次自动备份时间（unix，0=从未）
+	LastManualAt int64  `json:"last_manual_at,omitempty"` // 上次手动备份时间（unix，0=从未）
+	NextAutoAt   int64  `json:"next_auto_at,omitempty"`   // 下次自动备份预计时间（unix，未开启时 0）
 }
 
 func DefaultBackupSettings() BackupSettings {
@@ -46,6 +51,17 @@ func (s *Service) GetBackupSettings() (BackupSettings, error) {
 		return out, err
 	}
 	if !ok || len(raw) == 0 {
+		// 从未保存过设置时也要回显默认生效目录，避免前端空白
+		dir := out.Dir
+		if dir == "" {
+			dir = filepath.Join(filepath.Dir(s.DBPath), "backups")
+		}
+		if !filepath.IsAbs(dir) {
+			if abs, err := filepath.Abs(dir); err == nil {
+				dir = abs
+			}
+		}
+		out.ResolvedDir = dir
 		return out, nil
 	}
 	_ = json.Unmarshal(raw, &out)
@@ -54,6 +70,35 @@ func (s *Service) GetBackupSettings() (BackupSettings, error) {
 	}
 	if out.Keep <= 0 {
 		out.Keep = DefaultBackupSettings().Keep
+	}
+	out.Dir = strings.TrimSpace(out.Dir)
+	// 只读回显：解析实际目录 + 上次备份时间（不落库）
+	dir := out.Dir
+	if dir == "" {
+		dir = filepath.Join(filepath.Dir(s.DBPath), "backups")
+	}
+	if !filepath.IsAbs(dir) {
+		if abs, err := filepath.Abs(dir); err == nil {
+			dir = abs
+		}
+	}
+	out.ResolvedDir = dir
+	if raw, ok, err := s.DB.GetMeta(metaBackupLastAuto); err == nil && ok {
+		fmt.Sscan(string(raw), &out.LastAutoAt)
+	}
+	if raw, ok, err := s.DB.GetMeta(metaBackupLastManual); err == nil && ok {
+		fmt.Sscan(string(raw), &out.LastManualAt)
+	}
+	if out.Enabled {
+		last := out.LastAutoAt
+		if last == 0 {
+			last = out.LastManualAt
+		}
+		if last == 0 {
+			out.NextAutoAt = crypto.NowUnix()
+		} else {
+			out.NextAutoAt = last + int64(out.IntervalHours)*3600
+		}
 	}
 	return out, nil
 }
@@ -79,6 +124,18 @@ func (s *Service) SetBackupSettings(in BackupSettings) (BackupSettings, error) {
 		out.Keep = 200
 	}
 	out.Dir = strings.TrimSpace(out.Dir)
+	out.ResolvedDir = ""
+	out.LastAutoAt = 0
+	out.LastManualAt = 0
+	out.NextAutoAt = 0
+	if out.Dir != "" {
+		if fi, serr := os.Stat(out.Dir); serr == nil && !fi.IsDir() {
+			return out, fmt.Errorf("备份目录不是目录: %s", out.Dir)
+		}
+		if err := os.MkdirAll(out.Dir, 0o700); err != nil {
+			return out, fmt.Errorf("备份目录不可创建: %s: %w", out.Dir, err)
+		}
+	}
 	b, err := json.Marshal(out)
 	if err != nil {
 		return out, err

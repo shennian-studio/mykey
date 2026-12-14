@@ -516,10 +516,14 @@
             </div>
             <div><label>间隔（小时）</label><input type="number" min="1" max="8760" x-model.number="bk.interval_hours"></div>
             <div><label>保留份数</label><input type="number" min="1" max="200" x-model.number="bk.keep"></div>
-            <div><label>备份目录（留空=库目录下 backups/）</label><input x-model="bk.dir" placeholder="如 /data/mykey-backups"></div>
+            <div><label>备份目录（留空=库目录下 backups/，可填绝对路径）</label><input x-model="bk.dir" placeholder="如 /data/mykey-backups"></div>
           </div>
           <div class="checkrow">
             <label><input type="checkbox" x-model="bk.include_root"> 备份包包含 root.key（恢复成对需要）</label>
+          </div>
+          <div class="dim" style="margin-top:8px;line-height:1.7">
+            <div>生效目录：<span class="mono" x-text="bk.resolved_dir || '—'"></span></div>
+            <div>上次自动：<span x-text="bk.last_auto_at ? fmtTime(bk.last_auto_at) : '从未'"></span> · 上次手动：<span x-text="bk.last_manual_at ? fmtTime(bk.last_manual_at) : '从未'"></span><span x-show="bk.enabled && bk.next_auto_at"> · 下次自动约：<span x-text="fmtTime(bk.next_auto_at)"></span></span></div>
           </div>
           <p class="err" x-show="bk.err" x-text="bk.err"></p>
           <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
@@ -827,7 +831,7 @@ function mykeyApp(){
     sortBy:'', groupFilter:'', pinnedOnly:false, tree:[], treeOpen:false, expandedSet:{}, pinnedMap:{}, composing:false,
     sideOpen:false,
     favQuery:'', favSortBy:'', favPage:1, favPerPage:50, favTotal:0, favLoading:false, favComposing:false, favLoaded:false, _favTimer:null,
-    bk:{enabled:false, interval_hours:24, keep:10, include_root:true, dir:'', list:[], busy:false, err:'', loaded:false},
+    bk:{enabled:false, interval_hours:24, keep:10, include_root:true, dir:'', resolved_dir:'', last_auto_at:0, last_manual_at:0, next_auto_at:0, list:[], busy:false, err:'', loaded:false},
     drawer:{open:false,title:'',sub:'',group:'',kind:'',version:0,pinned:false,accountLabel:'',account:'',note:'',updated_at:0,value:''},
     rowMenu:{open:false, full:'', x:0, y:0, pinned:false},
     editModal:{open:false, full:'', name:'', group:'', kind:'apikey', accountLabel:'', account:'', note:'', value:'', show:false, busy:false, err:''},
@@ -1604,7 +1608,7 @@ function mykeyApp(){
       try{
         const rs = await fetch('/api/backup/settings');
         const ds = await rs.json().catch(()=>({}));
-        if(rs.ok){ this.bk.enabled=!!ds.enabled; this.bk.interval_hours=ds.interval_hours||24; this.bk.keep=ds.keep||10; this.bk.include_root=ds.include_root!==false; this.bk.dir=ds.dir||''; }
+        if(rs.ok){ this.bk.enabled=!!ds.enabled; this.bk.interval_hours=ds.interval_hours||24; this.bk.keep=ds.keep||10; this.bk.include_root=ds.include_root!==false; this.bk.dir=ds.dir||''; this.bk.resolved_dir=ds.resolved_dir||''; this.bk.last_auto_at=ds.last_auto_at||0; this.bk.last_manual_at=ds.last_manual_at||0; this.bk.next_auto_at=ds.next_auto_at||0; }
         const rl = await fetch('/api/backup/list');
         const dl = await rl.json().catch(()=>[]);
         this.bk.list = Array.isArray(dl)?dl:[];
@@ -1619,8 +1623,9 @@ function mykeyApp(){
         const r = await fetch('/api/backup/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
         const d = await r.json().catch(()=>({}));
         if(!r.ok){ this.bk.err=d.error||'保存失败'; return; }
-        this.bk.enabled=!!d.enabled; this.bk.interval_hours=d.interval_hours; this.bk.keep=d.keep; this.bk.include_root=d.include_root!==false; this.bk.dir=d.dir||'';
+        this.bk.enabled=!!d.enabled; this.bk.interval_hours=d.interval_hours; this.bk.keep=d.keep; this.bk.include_root=d.include_root!==false; this.bk.dir=d.dir||''; this.bk.resolved_dir=d.resolved_dir||''; this.bk.last_auto_at=d.last_auto_at||0; this.bk.last_manual_at=d.last_manual_at||0; this.bk.next_auto_at=d.next_auto_at||0;
         this.toast('备份设置已保存');
+        await this.loadSettings();
       }catch(e){ this.bk.err='网络错误：'+e.message; }
       finally{ this.bk.busy=false; }
     },
