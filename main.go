@@ -830,21 +830,17 @@ func cmdWeb(args []string) {
 				pinMark = `<span class="chip chip-pin" title="已收藏">已收藏</span>`
 			}
 			fmt.Fprintf(w, `<div class="secret-row" data-full="%s" data-search="%s" data-ver="%d" data-site="%s" data-acct="%s" data-account="%s" data-kind="%s" tabindex="0">
-				<div class="secret-main">
+				<div class="secret-main" title="%s">
 					<span class="secret-name">%s</span>
-					<span class="chip">%s</span>
 					%s
 				</div>
-				<div class="secret-side">
-					<div class="secret-meta">
-						<span class="dim">%s</span>
-						<span class="secret-note" title="%s">%s</span>
-					</div>
-					<div class="secret-actions">
-						<button type="button" class="hist-link" data-act="hist" data-full="%s" title="版本历史">历史</button>
-						<button type="button" class="hist-link" data-act="edit" data-full="%s" title="编辑">编辑</button>
-						<button type="button" class="row-menu-btn" data-act="menu" data-full="%s" aria-label="更多操作" title="更多">⋯</button>
-					</div>
+				<div class="secret-kind"><span class="chip">%s</span></div>
+				<div class="secret-date">%s</div>
+				<div class="secret-note-cell"><span class="secret-note" title="%s">%s</span></div>
+				<div class="secret-actions">
+					<button type="button" class="hist-link" data-act="hist" data-full="%s" title="版本历史">历史</button>
+					<button type="button" class="hist-link" data-act="edit" data-full="%s" title="编辑">编辑</button>
+					<button type="button" class="row-menu-btn" data-act="menu" data-full="%s" aria-label="更多操作" title="更多">⋯</button>
 				</div>
 			</div>`,
 				html.EscapeString(s.FullName()),
@@ -855,8 +851,9 @@ func cmdWeb(args []string) {
 				html.EscapeString(s.AccountDisplay()),
 				html.EscapeString(s.Kind),
 				html.EscapeString(s.Name),
-				html.EscapeString(s.Kind),
+				html.EscapeString(s.Name),
 				pinMark,
+				html.EscapeString(s.Kind),
 				html.EscapeString(crypto.FormatTime(s.UpdatedAt)),
 				html.EscapeString(s.Note),
 				html.EscapeString(s.Note),
