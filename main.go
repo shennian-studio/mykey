@@ -293,7 +293,7 @@ func cmdGet(args []string) {
 func cmdSet(args []string) {
 	pos := positional(args)
 	if len(pos) < 2 {
-		fmt.Fprintln(os.Stderr, "用法: mykey set NAME VALUE [--group cloudflare] [--kind apikey] [--account 账号] [--note 说明]  （NAME 也可写 group/name）")
+		fmt.Fprintln(os.Stderr, "用法: mykey set NAME VALUE [--group SITE] [--kind apikey] [--account-label 账号] [--account 邮箱/用户名] [--note 说明]  （NAME 也可写 SITE/NAME）")
 		os.Exit(2)
 	}
 	svc, err := openService()
@@ -311,7 +311,14 @@ func cmdSet(args []string) {
 	note := flagVal(args, "--note")
 	group := flagVal(args, "--group")
 	account := flagVal(args, "--account")
-	if err := svc.SetSecretGrouped("you", group, pos[0], kind, account, note, pos[1]); err != nil {
+	accountLabel := flagVal(args, "--account-label")
+	var setErr error
+	if accountLabel != "" {
+		setErr = svc.SetSecretFields("you", group, accountLabel, account, pos[0], kind, note, pos[1])
+	} else {
+		setErr = svc.SetSecretGrouped("you", group, pos[0], kind, account, note, pos[1])
+	}
+	if setErr != nil {
 		fatal(err)
 	}
 	fmt.Printf("✅ 已保存 %s\n", pos[0])
@@ -846,7 +853,7 @@ func cmdWeb(args []string) {
 					if ver <= 0 {
 						ver = 1
 					}
-					out = append(out, map[string]any{"name": s.Name, "group": s.Group, "full_name": s.FullName(), "kind": s.Kind, "account": s.Account, "note": s.Note, "version": ver, "pinned": s.IsPinned(), "created_at": s.CreatedAt, "updated_at": s.UpdatedAt})
+					out = append(out, map[string]any{"name": s.Name, "group": s.Group, "full_name": s.FullName(), "kind": s.Kind, "site": s.Site, "account_label": s.AccountLabel, "account": s.Account, "note": s.Note, "version": ver, "pinned": s.IsPinned(), "created_at": s.CreatedAt, "updated_at": s.UpdatedAt})
 				}
 				writeJSON(w, out)
 				return
@@ -864,23 +871,30 @@ func cmdWeb(args []string) {
 				if ver <= 0 {
 					ver = 1
 				}
-				out = append(out, map[string]any{"name": s.Name, "group": s.Group, "full_name": s.FullName(), "kind": s.Kind, "account": s.Account, "note": s.Note, "version": ver, "pinned": s.IsPinned(), "created_at": s.CreatedAt, "updated_at": s.UpdatedAt})
+				out = append(out, map[string]any{"name": s.Name, "group": s.Group, "full_name": s.FullName(), "kind": s.Kind, "site": s.Site, "account_label": s.AccountLabel, "account": s.Account, "note": s.Note, "version": ver, "pinned": s.IsPinned(), "created_at": s.CreatedAt, "updated_at": s.UpdatedAt})
 			}
 			writeJSON(w, map[string]any{"items": out, "total": total, "page": page, "per_page": perPage})
 		case "POST":
 			var req struct {
-				Name    string `json:"name"`
-				Group   string `json:"group"`
-				Kind    string `json:"kind"`
-				Account string `json:"account"`
-				Note    string `json:"note"`
-				Value   string `json:"value"`
+				Name         string `json:"name"`
+				Group        string `json:"group"`
+				Kind         string `json:"kind"`
+				AccountLabel string `json:"account_label"`
+				Account      string `json:"account"`
+				Note         string `json:"note"`
+				Value        string `json:"value"`
 			}
 			if err := decodeJSON(r, &req); err != nil || req.Name == "" {
 				writeErr(w, 400, "name 不能为空")
 				return
 			}
-			if err := svc.SetSecretGrouped("you(web)", req.Group, req.Name, req.Kind, req.Account, req.Note, req.Value); err != nil {
+			var setErr error
+			if req.AccountLabel != "" {
+				setErr = svc.SetSecretFields("you(web)", req.Group, req.AccountLabel, req.Account, req.Name, req.Kind, req.Note, req.Value)
+			} else {
+				setErr = svc.SetSecretGrouped("you(web)", req.Group, req.Name, req.Kind, req.Account, req.Note, req.Value)
+			}
+			if setErr != nil {
 				writeErr(w, 500, err.Error())
 				return
 			}

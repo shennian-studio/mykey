@@ -131,12 +131,16 @@ func (s *Service) SetSecret(actor, name, kind, note, value string) error {
 	return s.SetSecretGrouped(actor, "", name, kind, "", note, value)
 }
 
-// SetSecretFields 结构化写入：site=站点单词（组名），kind=类型词，account=账号（可空）。
-// 条目名 name 只是展示键：写入时由调用方传入（通常等于类型词或类型-账号组合），
-// 本函数只做校验与落字段，不猜账号、不补序号。
-func (s *Service) SetSecretFields(actor, site, name, kind, account, note, value string) error {
+// SetSecretFields 结构化写入：站点 → 账号 → 条目。
+//   site         站点单词（组名，如 github），必填，只存你给的值不拼不猜
+//   accountLabel 账号标签（可空）：不填邮箱/用户名时留空，只是归属分组
+//   account      登录标识原文（邮箱/用户名），无登录账号时留空
+//   kind         类型词（password/apikey/token/ssh_key/cert/conn/secret）
+//   name         条目名（该账号下这条东西叫什么，调用方给什么存什么）
+// 本函数只校验站点非空并落字段，不自动生成账号、不补序号、不改条目名。
+func (s *Service) SetSecretFields(actor, site, accountLabel, account, name, kind, note, value string) error {
 	if site == "" {
-		return errors.New("site（站点/组名）不能为空：请用单个单词，如 github")
+		return errors.New("站点（组名）不能为空：请用单个单词，如 github")
 	}
 	if name == "" {
 		return errors.New("条目名不能为空")
@@ -144,7 +148,12 @@ func (s *Service) SetSecretFields(actor, site, name, kind, account, note, value 
 	if kind == "" {
 		kind = "secret"
 	}
-	return s.SetSecretGrouped(actor, site, name, kind, account, note, value)
+	return s.SetSecretGroupedFields(actor, site, accountLabel, account, name, kind, note, value)
+}
+
+// SetSecretGroupedFields 是结构化写入的底层实现（站点/账号标签/账号三字段一并落库）。
+func (s *Service) SetSecretGroupedFields(actor, site, accountLabel, account, name, kind, note, value string) error {
+	return s.setGrouped(actor, site, accountLabel, account, name, kind, note, value)
 }
 
 // NormalizeKind 把类型词收敛到规范集合，避免 api-key/apikey 混写。
@@ -170,6 +179,11 @@ func NormalizeKind(k string) string {
 }
 
 func (s *Service) SetSecretGrouped(actor, group, name, kind, account, note, value string) error {
+	// 兼容旧签名：account 参数同时充当账号标签（无标签场景传空即可）。
+	return s.setGrouped(actor, group, "", account, name, kind, note, value)
+}
+
+func (s *Service) setGrouped(actor, group, accountLabel, account, name, kind, note, value string) error {
 	if !s.Unlocked() {
 		return errors.New("未解锁")
 	}
@@ -212,7 +226,17 @@ func (s *Service) SetSecretGrouped(actor, group, name, kind, account, note, valu
 		return err
 	}
 	kind = NormalizeKind(kind)
-	sec := &store.Secret{Name: name, Group: group, Kind: kind, Account: account, Note: note, Cipher: ct, WrappedYou: wYou, WrappedSvc: wSvc, Version: newVersion, CreatedAt: createdAt, UpdatedAt: now}
+	site := group
+	if idx := len(site) - 1; idx >= 0 {
+		// 站点只存单词：group 形如 a/b 时取末段（结构化录入时 group 本就单段，此处兜底）
+		for i := len(site) - 1; i >= 0; i-- {
+			if site[i] == '/' {
+				site = site[i+1:]
+				break
+			}
+		}
+	}
+	sec := &store.Secret{Name: name, Group: group, Kind: kind, Site: site, AccountLabel: accountLabel, Account: account, Note: note, Cipher: ct, WrappedYou: wYou, WrappedSvc: wSvc, Version: newVersion, CreatedAt: createdAt, UpdatedAt: now}
 	if err := s.DB.UpsertSecret(sec); err != nil {
 		return err
 	}

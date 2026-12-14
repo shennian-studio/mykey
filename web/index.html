@@ -381,7 +381,8 @@
                 <option value="secret">secret</option>
               </select>
             </div>
-            <div><label>账号</label><input x-model="form.account" placeholder="可空，如 chentianxiong123"></div>
+            <div><label>账号标签</label><input x-model="form.accountLabel" placeholder="可空，如 chentianxiong123"></div>
+            <div><label>登录账号</label><input x-model="form.account" placeholder="可空，如 2036680567@qq.com"></div>
             <div><label>备注</label><input x-model="form.note" placeholder="可选"></div>
           </div>
           <div class="row" style="margin-top:14px;align-items:end">
@@ -591,7 +592,8 @@
                 <option value="secret">secret</option>
               </select>
             </div>
-            <div><label>账号</label><input x-model="editModal.account" placeholder="可空"></div>
+            <div><label>账号标签</label><input x-model="editModal.accountLabel" placeholder="可空"></div>
+            <div><label>登录账号</label><input x-model="editModal.account" placeholder="可空，如邮箱"></div>
             <div><label>备注</label><input x-model="editModal.note" placeholder="可选"></div>
           </div>
           <div class="row" style="margin-top:14px;align-items:end">
@@ -659,6 +661,8 @@
         <div class="kv"><span class="k">类型</span><span class="v" x-text="drawer.kind || '-'"></span></div>
         <div class="kv"><span class="k">版本</span><span class="v" x-text="'v'+drawer.version"></span></div>
         <div class="kv"><span class="k">收藏</span><span class="v" x-text="drawer.pinned ? '已收藏' : '未收藏'"></span></div>
+        <div class="kv" x-show="drawer.accountLabel"><span class="k">账号标签</span><span class="v mono" x-text="drawer.accountLabel"></span></div>
+        <div class="kv" x-show="drawer.account"><span class="k">登录账号</span><span class="v mono" x-text="drawer.account"></span></div>
         <div class="kv"><span class="k">更新时间</span><span class="v" x-text="fmtTime(drawer.updated_at)"></span></div>
         <div class="kv"><span class="k">备注</span><span class="v" x-text="drawer.note || '—'"></span></div>
         <div style="margin-top:14px">
@@ -778,12 +782,12 @@ function mykeyApp(){
     sideOpen:false,
     favQuery:'', favSortBy:'', favPage:1, favPerPage:50, favTotal:0, favLoading:false, favComposing:false, favLoaded:false, _favTimer:null,
     bk:{enabled:false, interval_hours:24, keep:10, include_root:true, dir:'', list:[], busy:false, err:'', loaded:false},
-    drawer:{open:false,title:'',sub:'',group:'',kind:'',version:0,pinned:false,note:'',updated_at:0,value:''},
+    drawer:{open:false,title:'',sub:'',group:'',kind:'',version:0,pinned:false,accountLabel:'',account:'',note:'',updated_at:0,value:''},
     rowMenu:{open:false, full:'', x:0, y:0, pinned:false},
-    editModal:{open:false, full:'', name:'', group:'', kind:'apikey', account:'', note:'', value:'', show:false, busy:false, err:''},
+    editModal:{open:false, full:'', name:'', group:'', kind:'apikey', accountLabel:'', account:'', note:'', value:'', show:false, busy:false, err:''},
     keysOpen:false, kbdIdx:-1,
     gen:{on:false, lower:true, upper:true, digits:true, symbols:true, len:24, value:''},
-    form:{name:'',group:'',kind:'apikey',account:'',note:'',value:''},
+    form:{name:'',group:'',kind:'apikey',accountLabel:'',account:'',note:'',value:''},
     modal:{
       view:{open:false,title:'',value:''},
       hist:{open:false,title:'',current:0,items:[]}
@@ -1138,7 +1142,7 @@ function mykeyApp(){
     },
     setPerPage(){ this.page=1; this.loadPage(); this.replaceHash(); },
     resetForm(){
-      this.form={name:'',group:'',kind:'apikey',account:'',note:'',value:''};
+      this.form={name:'',group:'',kind:'apikey',accountLabel:'',account:'',note:'',value:''};
       this.editing=false; this.showVal=false;
     },
     fillForm(full){
@@ -1156,7 +1160,7 @@ function mykeyApp(){
       const nm = i>=0 ? full.slice(i+1) : full;
       const grp = i>=0 ? full.slice(0,i) : '';
       // 先用占位打开弹窗（加载中），避免点了没反应
-      this.editModal = {open:true, full, name:nm, group:grp, kind:'apikey', account:'', note:'', value:'', show:false, busy:true, err:''};
+      this.editModal = {open:true, full, name:nm, group:grp, kind:'apikey', accountLabel:'', account:'', note:'', value:'', show:false, busy:true, err:''};
       try{
         const [rv, rl] = await Promise.all([
           fetch('/api/secrets/'+encodeURIComponent(full)),
@@ -1164,15 +1168,16 @@ function mykeyApp(){
         ]);
         const dv = await rv.json().catch(()=>({}));
         if(!rv.ok){ this.editModal.err=(dv&&dv.error)||'读取失败'; this.editModal.busy=false; return; }
-        let kind='apikey', note='', account='';
+        let kind='apikey', note='', account='', accountLabel='';
         try{
           const dl = await rl.json().catch(()=>null);
           const hit = dl && dl.items ? dl.items.find(x=>x.full_name===full) : null;
-          if(hit){ kind=(hit.kind==='api_key'?'apikey':(hit.kind||kind)); note=hit.note||''; account=hit.account||''; }
+          if(hit){ kind=(hit.kind==='api_key'?'apikey':(hit.kind||kind)); note=hit.note||''; account=hit.account||''; accountLabel=hit.account_label||''; }
         }catch(e){}
         if(this.editModal.full!==full) return;
         this.editModal.value = dv.value || '';
         this.editModal.kind = kind;
+        this.editModal.accountLabel = accountLabel;
         this.editModal.account = account;
         this.editModal.note = note;
         this.editModal.busy = false;
@@ -1190,7 +1195,7 @@ function mykeyApp(){
       if(!m.name || !m.value) return;
       m.busy=true; m.err='';
       try{
-        const r = await fetch('/api/secrets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:m.name.trim(), group:m.group.trim(), kind:m.kind||'secret', account:(m.account||'').trim(), note:m.note.trim(), value:m.value})});
+        const r = await fetch('/api/secrets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:m.name.trim(), group:m.group.trim(), kind:m.kind||'secret', account_label:(m.accountLabel||'').trim(), account:(m.account||'').trim(), note:m.note.trim(), value:m.value})});
         const d = await r.json().catch(()=>({}));
         if(!r.ok){ m.err=d.error||'保存失败'; m.busy=false; return; }
         const renamed = (m.group?m.group+'/':'')+m.name !== m.full;
@@ -1208,7 +1213,7 @@ function mykeyApp(){
     async save(){
       this.busy=true;
       try{
-        const body = {name:this.form.name.trim(), group:this.form.group.trim(), kind:this.form.kind||'secret', account:(this.form.account||'').trim(),
+        const body = {name:this.form.name.trim(), group:this.form.group.trim(), kind:this.form.kind||'secret', account_label:(this.form.accountLabel||'').trim(), account:(this.form.account||'').trim(),
                       note:this.form.note.trim(), value:this.form.value};
         const r = await fetch('/api/secrets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
         const d = await r.json().catch(()=>({}));
@@ -1321,7 +1326,7 @@ function mykeyApp(){
         this._drawerTimeText = dim?dim.textContent.trim():'';
       }
       const gi=full.lastIndexOf('/'); const grp=gi>=0?full.slice(0,gi):''; const nm=gi>=0?full.slice(gi+1):full;
-      this.drawer={open:true,title:full,sub:nm,group:grp,kind,version:ver,pinned:!!this.pinnedMap[full],note,updated_at:upd,value:''};
+      this.drawer={open:true,title:full,sub:nm,group:grp,kind,version:ver,pinned:!!this.pinnedMap[full],accountLabel:(row?row.querySelector('.acct-label')?.textContent.trim()||'':''),account:'',note,updated_at:upd,value:''};
       try{
         const r = await fetch('/api/secrets/'+encodeURIComponent(full));
         const d = await r.json().catch(()=>({}));

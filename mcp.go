@@ -168,7 +168,7 @@ func callTool(svc *mykey.Service, token, name string, args map[string]any) (stri
 			}
 			items = append(items, map[string]any{
 				"name": s.Name, "group": s.Group, "full_name": s.FullName(),
-				"kind": s.Kind, "note": s.Note, "version": ver, "pinned": s.IsPinned(),
+				"kind": s.Kind, "site": s.Site, "account_label": s.AccountLabel, "account": s.Account, "note": s.Note, "version": ver, "pinned": s.IsPinned(),
 			})
 		}
 		b, _ := json.Marshal(items)

@@ -58,6 +58,8 @@ func (d *DB) Init() error {
 			name       TEXT NOT NULL,
 			group_name TEXT NOT NULL DEFAULT '',
 			kind       TEXT NOT NULL DEFAULT 'secret',
+			site       TEXT NOT NULL DEFAULT '',
+			account_label TEXT NOT NULL DEFAULT '',
 			account    TEXT NOT NULL DEFAULT '',
 			note       TEXT NOT NULL DEFAULT '',
 			ciphertext BLOB NOT NULL,
@@ -108,6 +110,9 @@ func (d *DB) Init() error {
 	_, _ = d.sql.Exec(`ALTER TABLE secrets ADD COLUMN version INTEGER NOT NULL DEFAULT 1`)
 	_, _ = d.sql.Exec(`ALTER TABLE secrets ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`)
 	_, _ = d.sql.Exec(`ALTER TABLE secrets ADD COLUMN account TEXT NOT NULL DEFAULT ''`)
+	_, _ = d.sql.Exec(`ALTER TABLE secrets ADD COLUMN site TEXT NOT NULL DEFAULT ''`)
+	_, _ = d.sql.Exec(`ALTER TABLE secrets ADD COLUMN account_label TEXT NOT NULL DEFAULT ''`)
+	// 旧数据 site 回填已在发布脚本完成；此处只兜底空 site（新行写入时由服务层填）
 	return nil
 }
 
@@ -138,9 +143,11 @@ type Secret struct {
 	ID         int64
 	Name       string
 	Group      string // 分组（项目/环境，如 cloudflare/prod），空=未分组
-	Kind       string // 类型：password/apikey/token/ssh_key/cert/conn/secret
-	Account    string // 账号标识（邮箱前缀/用户名），无账号时留空
-	Note       string
+	Kind         string // 类型：password/apikey/token/ssh_key/cert/conn/secret
+	Site         string // 站点（单词，如 github）；结构：站点 → 账号 → 条目
+	AccountLabel string // 账号标签：可空（不填邮箱/用户名时留空），只是归属分组标签
+	Account      string // 登录标识原文（邮箱/用户名），无登录账号时留空（旧列，兼容保留）
+	Note         string
 	Cipher     []byte
 	WrappedYou []byte
 	WrappedSvc []byte
@@ -160,21 +167,21 @@ func (s *Secret) FullName() string {
 
 func (d *DB) UpsertSecret(s *Secret) error {
 	_, err := d.sql.Exec(
-		`INSERT INTO secrets(name,group_name,kind,account,note,ciphertext,wrapped_you,wrapped_svc,version,created_at,updated_at)
-		 VALUES(?,?,?,?,?,?,?,?,?,?,?)
-		 ON CONFLICT(group_name,name) DO UPDATE SET kind=excluded.kind,account=excluded.account,note=excluded.note,
+		`INSERT INTO secrets(name,group_name,kind,site,account_label,account,note,ciphertext,wrapped_you,wrapped_svc,version,created_at,updated_at)
+		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+		 ON CONFLICT(group_name,name) DO UPDATE SET kind=excluded.kind,site=excluded.site,account_label=excluded.account_label,account=excluded.account,note=excluded.note,
 		   ciphertext=excluded.ciphertext,wrapped_you=excluded.wrapped_you,
 		   wrapped_svc=excluded.wrapped_svc,version=excluded.version,updated_at=excluded.updated_at`,
-		s.Name, s.Group, s.Kind, s.Account, s.Note, s.Cipher, s.WrappedYou, s.WrappedSvc, s.Version, s.CreatedAt, s.UpdatedAt)
+		s.Name, s.Group, s.Kind, s.Site, s.AccountLabel, s.Account, s.Note, s.Cipher, s.WrappedYou, s.WrappedSvc, s.Version, s.CreatedAt, s.UpdatedAt)
 	return err
 }
 
 func (d *DB) GetSecretByGroup(group, name string) (*Secret, error) {
 	var s Secret
 	err := d.sql.QueryRow(
-		`SELECT id,name,group_name,kind,account,note,ciphertext,wrapped_you,wrapped_svc,version,pinned,created_at,updated_at
+		`SELECT id,name,group_name,kind,site,account_label,account,note,ciphertext,wrapped_you,wrapped_svc,version,pinned,created_at,updated_at
 		 FROM secrets WHERE group_name=? AND name=?`, group, name).
-		Scan(&s.ID, &s.Name, &s.Group, &s.Kind, &s.Account, &s.Note, &s.Cipher, &s.WrappedYou, &s.WrappedSvc, &s.Version, &s.Pinned, &s.CreatedAt, &s.UpdatedAt)
+		Scan(&s.ID, &s.Name, &s.Group, &s.Kind, &s.Site, &s.AccountLabel, &s.Account, &s.Note, &s.Cipher, &s.WrappedYou, &s.WrappedSvc, &s.Version, &s.Pinned, &s.CreatedAt, &s.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -197,7 +204,7 @@ func SplitFullName(full string) (group, name string) {
 }
 
 func (d *DB) ListSecrets() ([]Secret, error) {
-	rows, err := d.sql.Query(`SELECT id,name,group_name,kind,account,note,version,pinned,created_at,updated_at FROM secrets ORDER BY pinned DESC, group_name, name`)
+	rows, err := d.sql.Query(`SELECT id,name,group_name,kind,site,account_label,account,note,version,pinned,created_at,updated_at FROM secrets ORDER BY pinned DESC, group_name, name`)
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +212,7 @@ func (d *DB) ListSecrets() ([]Secret, error) {
 	var out []Secret
 	for rows.Next() {
 		var s Secret
-		if err := rows.Scan(&s.ID, &s.Name, &s.Group, &s.Kind, &s.Account, &s.Note, &s.Version, &s.Pinned, &s.CreatedAt, &s.UpdatedAt); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.Group, &s.Kind, &s.Site, &s.AccountLabel, &s.Account, &s.Note, &s.Version, &s.Pinned, &s.CreatedAt, &s.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -236,8 +243,8 @@ func (d *DB) ListPageFiltered(q, sort, group string, pinnedOnly bool, limit, off
 	if q != "" {
 		esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(q))
 		like := "%" + esc + "%"
-		where = ` WHERE lower(name) LIKE ? ESCAPE '\' OR lower(group_name) LIKE ? ESCAPE '\' OR lower(account) LIKE ? ESCAPE '\' OR lower(note) LIKE ? ESCAPE '\'`
-		args = append(args, like, like, like, like)
+		where = ` WHERE lower(name) LIKE ? ESCAPE '\' OR lower(group_name) LIKE ? ESCAPE '\' OR lower(site) LIKE ? ESCAPE '\' OR lower(account_label) LIKE ? ESCAPE '\' OR lower(account) LIKE ? ESCAPE '\' OR lower(note) LIKE ? ESCAPE '\'`
+		args = append(args, like, like, like, like, like, like)
 	}
 	if strings.TrimSpace(group) != "" {
 		escG := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(group)
@@ -267,8 +274,8 @@ func (d *DB) ListPageFiltered(q, sort, group string, pinnedOnly bool, limit, off
 		if q != "" {
 			esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(q))
 			like := "%" + esc + "%"
-			treeWhere = ` WHERE lower(name) LIKE ? ESCAPE '\' OR lower(group_name) LIKE ? ESCAPE '\' OR lower(account) LIKE ? ESCAPE '\' OR lower(note) LIKE ? ESCAPE '\'`
-			treeArgs = append(treeArgs, like, like, like, like)
+			treeWhere = ` WHERE lower(name) LIKE ? ESCAPE '\' OR lower(group_name) LIKE ? ESCAPE '\' OR lower(site) LIKE ? ESCAPE '\' OR lower(account_label) LIKE ? ESCAPE '\' OR lower(account) LIKE ? ESCAPE '\' OR lower(note) LIKE ? ESCAPE '\'`
+			treeArgs = append(treeArgs, like, like, like, like, like, like)
 		}
 		rows, err := d.sql.Query(`SELECT group_name, COUNT(*) FROM secrets`+treeWhere+` GROUP BY group_name`, treeArgs...)
 		if err != nil {
@@ -289,7 +296,7 @@ func (d *DB) ListPageFiltered(q, sort, group string, pinnedOnly bool, limit, off
 		}
 	}
 	args2 := append(append([]any{}, args...), limit, offset)
-	rows, err := d.sql.Query(`SELECT id,name,group_name,kind,account,note,version,pinned,created_at,updated_at FROM secrets`+where+` ORDER BY `+orderBy+` LIMIT ? OFFSET ?`, args2...)
+	rows, err := d.sql.Query(`SELECT id,name,group_name,kind,site,account_label,account,note,version,pinned,created_at,updated_at FROM secrets`+where+` ORDER BY `+orderBy+` LIMIT ? OFFSET ?`, args2...)
 	if err != nil {
 		return nil, 0, nil, err
 	}
@@ -297,7 +304,7 @@ func (d *DB) ListPageFiltered(q, sort, group string, pinnedOnly bool, limit, off
 	var out []Secret
 	for rows.Next() {
 		var s Secret
-		if err := rows.Scan(&s.ID, &s.Name, &s.Group, &s.Kind, &s.Account, &s.Note, &s.Version, &s.Pinned, &s.CreatedAt, &s.UpdatedAt); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.Group, &s.Kind, &s.Site, &s.AccountLabel, &s.Account, &s.Note, &s.Version, &s.Pinned, &s.CreatedAt, &s.UpdatedAt); err != nil {
 			return nil, 0, nil, err
 		}
 		out = append(out, s)
