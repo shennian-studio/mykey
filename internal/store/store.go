@@ -229,7 +229,7 @@ func (d *DB) ListPage(q, sort string, limit, offset int) ([]Secret, int, map[str
 // ListPageFiltered 在 ListPage 基础上支持分组前缀筛选与仅收藏筛选。
 func (d *DB) ListPageFiltered(q, sort, group string, pinnedOnly bool, limit, offset int) ([]Secret, int, map[string]int, error) {
 	q = strings.TrimSpace(q)
-	orderBy := "pinned DESC, group_name, name"
+	orderBy := "pinned DESC, site, account_label, name"
 	switch sort {
 	case "updated":
 		orderBy = "pinned DESC, updated_at DESC, name"
@@ -277,7 +277,7 @@ func (d *DB) ListPageFiltered(q, sort, group string, pinnedOnly bool, limit, off
 			treeWhere = ` WHERE lower(name) LIKE ? ESCAPE '\' OR lower(group_name) LIKE ? ESCAPE '\' OR lower(site) LIKE ? ESCAPE '\' OR lower(account_label) LIKE ? ESCAPE '\' OR lower(account) LIKE ? ESCAPE '\' OR lower(note) LIKE ? ESCAPE '\'`
 			treeArgs = append(treeArgs, like, like, like, like, like, like)
 		}
-		rows, err := d.sql.Query(`SELECT group_name, COUNT(*) FROM secrets`+treeWhere+` GROUP BY group_name`, treeArgs...)
+		rows, err := d.sql.Query(`SELECT CASE WHEN site='' THEN group_name ELSE site END AS sk, COUNT(*) FROM secrets`+treeWhere+` GROUP BY sk`, treeArgs...)
 		if err != nil {
 			return nil, 0, nil, err
 		}

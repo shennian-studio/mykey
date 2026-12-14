@@ -345,8 +345,8 @@ func cmdList(args []string) {
 			if i > 0 {
 				fmt.Print(",")
 			}
-			fmt.Printf("{\"name\":%q,\"group\":%q,\"full_name\":%q,\"kind\":%q,\"note\":%q,\"version\":%d,\"created_at\":%d,\"updated_at\":%d}",
-				s.Name, s.Group, s.FullName(), s.Kind, s.Note, s.Version, s.CreatedAt, s.UpdatedAt)
+			fmt.Printf("{\"name\":%q,\"group\":%q,\"full_name\":%q,\"kind\":%q,\"site\":%q,\"account_label\":%q,\"account\":%q,\"note\":%q,\"version\":%d,\"created_at\":%d,\"updated_at\":%d}",
+				s.Name, s.Group, s.FullName(), s.Kind, s.Site, s.AccountLabel, s.Account, s.Note, s.Version, s.CreatedAt, s.UpdatedAt)
 		}
 		fmt.Println("]")
 		return
@@ -763,25 +763,39 @@ func cmdWeb(args []string) {
 			return
 		}
 		lastG := "\x00unset"
+		lastA := "\x00unset"
 		for _, s := range secs {
 			ver := s.Version
 			if ver <= 0 {
 				ver = 1
 			}
-			if s.Group != lastG {
-				lastG = s.Group
-				label := s.Group
+			siteKey := s.Site
+			if siteKey == "" {
+				siteKey = s.Group
+			}
+			if siteKey != lastG {
+				lastG = siteKey
+				lastA = "\x00unset"
+				label := siteKey
 				if label == "" {
 					label = "未分组"
 				}
 				fmt.Fprintf(w, `<div class="group-head" data-group="%s"><span class="group-name">%s</span><span class="group-count">%d</span></div>`,
-					html.EscapeString(s.Group), html.EscapeString(label), counts[s.Group])
+					html.EscapeString(siteKey), html.EscapeString(label), counts[siteKey])
+			}
+			acctKey := s.AccountLabel
+			if acctKey != lastA {
+				lastA = acctKey
+				if acctKey != "" {
+					fmt.Fprintf(w, `<div class="acct-head" data-acct="%s"><span class="acct-name">%s</span></div>`,
+						html.EscapeString(acctKey), html.EscapeString(acctKey))
+				}
 			}
 			pinMark := ""
 			if s.IsPinned() {
 				pinMark = `<span class="chip chip-pin" title="已收藏">已收藏</span>`
 			}
-			fmt.Fprintf(w, `<div class="secret-row" data-full="%s" data-search="%s" data-ver="%d" tabindex="0">
+			fmt.Fprintf(w, `<div class="secret-row" data-full="%s" data-search="%s" data-ver="%d" data-site="%s" data-acct="%s" data-kind="%s" tabindex="0">
 				<div class="secret-main">
 					<span class="secret-name">%s</span>
 					<span class="chip">%s</span>
@@ -800,8 +814,11 @@ func cmdWeb(args []string) {
 				</div>
 			</div>`,
 				html.EscapeString(s.FullName()),
-				html.EscapeString(strings.ToLower(s.FullName()+" "+s.Note)),
+				html.EscapeString(strings.ToLower(s.FullName()+" "+s.Note+" "+s.Site+" "+s.AccountLabel+" "+s.Account)),
 				ver,
+				html.EscapeString(siteKey),
+				html.EscapeString(s.AccountLabel),
+				html.EscapeString(s.Kind),
 				html.EscapeString(s.Name),
 				html.EscapeString(s.Kind),
 				pinMark,
