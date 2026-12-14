@@ -213,7 +213,14 @@ func (s *Service) setGrouped(actor, group, accountLabel, account, name, kind, no
 	return s.UpsertAccountItem(actor, group, accountLabel, account, name, kind, note, value)
 }
 
+// legacyAccountExists 判断名称是否对应一个已存在的账号（文档行在，条目可能已删）。
+func (s *Service) legacyAccountExists(name string) bool {
+	acct, _, err := s.findAccountAndItemName(name)
+	return err == nil && acct != nil
+}
+
 // GetWithYou 用主密码路径解密条目值（文档模型优先，旧表兜底）。
+// 若账号文档行已存在但条目已被删除，直接返回未找到，绝不回退旧表复活已删条目。
 func (s *Service) GetWithYou(name string) (string, error) {
 	if !s.Unlocked() {
 		return "", errors.New("未解锁")
@@ -222,6 +229,9 @@ func (s *Service) GetWithYou(name string) (string, error) {
 		return v, nil
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return "", err
+	}
+	if s.legacyAccountExists(name) {
+		return "", store.ErrNotFound
 	}
 	sec, err := s.DB.GetSecret(name)
 	if err != nil {
@@ -236,6 +246,9 @@ func (s *Service) GetWithSvc(name string) (string, error) {
 		return v, nil
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return "", err
+	}
+	if s.legacyAccountExists(name) {
+		return "", store.ErrNotFound
 	}
 	sec, err := s.DB.GetSecret(name)
 	if err != nil {

@@ -101,8 +101,25 @@ func (s *Service) MigrateSecretsToAccounts(actor string) (int, error) {
 			if itemName == "" {
 				return migrated, fmt.Errorf("迁移旧密钥 %s 失败: 条目名为空", r.FullName())
 			}
+			// 只补齐“当前文档里缺失”的条目或值不同的条目。
+			// 关键：条目已被用户在文档模型下删除时（墓碑文档中不存在），
+			// 绝不因旧表仍有行而在每次解锁时复活——迁移只在文档从未包含该条目时补齐。
+			// 用账号历史版本判断：任一历史版本包含该条目，说明它曾被管理过，尊重删除。
+			existedBefore := false
+			if acct != nil {
+				for _, hv := range mustListAccountVersions(s, acct) {
+					hd, derr := s.decryptAccountDoc(acct, hv.Doc, pickedWrapped(&hv, true), hv.Version, true)
+					if derr == nil && hd.FindItem(itemName) != nil {
+						existedBefore = true
+						break
+					}
+				}
+			}
 			if ex := doc.FindItem(itemName); ex != nil && ex.Value == val && ex.Kind == NormalizeKind(r.Kind) && ex.Note == r.Note {
 				continue
+			}
+			if existedBefore && doc.FindItem(itemName) == nil {
+				continue // 已删除：不复活
 			}
 			doc.UpsertItem(DocItem{Name: itemName, Kind: NormalizeKind(r.Kind), Value: val, Note: r.Note})
 			changed = true
@@ -133,6 +150,15 @@ func (s *Service) MigrateSecretsToAccounts(actor string) (int, error) {
 		}
 	}
 	return migrated, nil
+}
+
+// mustListAccountVersions 读取账号历史版本；读失败返回空（迁移按未曾有过处理）。
+func mustListAccountVersions(s *Service, acct *store.Account) []store.AccountVersion {
+	vers, err := s.DB.ListAccountVersions(acct.ID)
+	if err != nil {
+		return nil
+	}
+	return vers
 }
 
 func errLocked() error { return errNotUnlocked }
