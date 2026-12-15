@@ -194,7 +194,77 @@ func (s *Service) saveAccountDocAction(actor string, acct *store.Account, doc *A
 			target += ":" + row.AccountLabel
 		}
 	}
-	return s.DB.Audit(actor, action, target, now)
+	var oldDoc *AccountDoc
+	if !isNew && acct.Doc != nil && len(acct.Doc) > 0 {
+		if od, err := s.decryptAccountDoc(acct, acct.Doc, acct.WrappedSvc, acctVersion(acct), false); err == nil {
+			oldDoc = od
+		}
+	}
+	detail := auditDocDetail(oldDoc, doc)
+	return s.DB.AuditWith(actor, action, target, detail, now)
+}
+
+// auditDocDetail 生成变更摘要：只记条目名/字段标记，绝不落密钥值。
+func auditDocDetail(old, neu *AccountDoc) string {
+	if old == nil {
+		return fmt.Sprintf("新建 %d 条条目", len(neu.Items))
+	}
+	var parts []string
+	oldName := map[string]*DocItem{}
+	for i := range old.Items {
+		oldName[old.Items[i].Name] = &old.Items[i]
+	}
+	newName := map[string]*DocItem{}
+	for i := range neu.Items {
+		newName[neu.Items[i].Name] = &neu.Items[i]
+	}
+	var added, removed, updated []string
+	for n, it := range newName {
+		if oldName[n] == nil {
+			added = append(added, n)
+		} else if oldName[n].Value != it.Value {
+			updated = append(updated, n)
+		} else if oldName[n].Note != it.Note {
+			updated = append(updated, n)
+		} else if oldName[n].Kind != it.Kind {
+			updated = append(updated, n)
+		} else if oldName[n].Pinned != it.Pinned {
+			updated = append(updated, n)
+		}
+	}
+	for n := range oldName {
+		if newName[n] == nil {
+			removed = append(removed, n)
+		}
+	}
+	if len(added) > 0 {
+		parts = append(parts, "新增 "+strings.Join(added, "、"))
+	}
+	if len(removed) > 0 {
+		parts = append(parts, "删除 "+strings.Join(removed, "、"))
+	}
+	if len(updated) > 0 {
+		parts = append(parts, "更新 "+strings.Join(updated, "、"))
+	}
+	if old.Label != neu.Label {
+		parts = append(parts, "账号改名 "+old.Label+"→"+neu.Label)
+	}
+	if old.Email != neu.Email {
+		parts = append(parts, "邮箱已改")
+	}
+	if old.Username != neu.Username {
+		parts = append(parts, "用户名已改")
+	}
+	if old.URL != neu.URL {
+		parts = append(parts, "网址已改")
+	}
+	if old.Notes != neu.Notes {
+		parts = append(parts, "备注已改")
+	}
+	if len(parts) == 0 {
+		parts = append(parts, fmt.Sprintf("条目数 %d→%d", len(old.Items), len(neu.Items)))
+	}
+	return strings.Join(parts, "；")
 }
 
 // ---- 账号文档对外操作（写入走这里；读取在 account_read.go） ----

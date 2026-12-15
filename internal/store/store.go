@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	_ "modernc.org/sqlite"
@@ -130,6 +131,7 @@ func (d *DB) Init() error {
 			actor      TEXT NOT NULL,
 			action     TEXT NOT NULL,
 			target     TEXT NOT NULL DEFAULT '',
+			detail     TEXT NOT NULL DEFAULT '',
 			created_at INTEGER NOT NULL
 		)`,
 	}
@@ -145,6 +147,7 @@ func (d *DB) Init() error {
 	_, _ = d.sql.Exec(`ALTER TABLE secrets ADD COLUMN account TEXT NOT NULL DEFAULT ''`)
 	_, _ = d.sql.Exec(`ALTER TABLE secrets ADD COLUMN site TEXT NOT NULL DEFAULT ''`)
 	_, _ = d.sql.Exec(`ALTER TABLE secrets ADD COLUMN account_label TEXT NOT NULL DEFAULT ''`)
+	_, _ = d.sql.Exec(`ALTER TABLE audit ADD COLUMN detail TEXT NOT NULL DEFAULT ''`)
 	// 旧数据 site 回填已在发布脚本完成；此处只兜底空 site（新行写入时由服务层填）
 	return nil
 }
@@ -539,8 +542,46 @@ func (d *DB) TouchToken(id int64, ts int64) error {
 
 // ---------- audit ----------
 
+const auditDefaultMax = 5000
+
 func (d *DB) Audit(actor, action, target string, ts int64) error {
-	_, err := d.sql.Exec(`INSERT INTO audit(actor,action,target,created_at) VALUES(?,?,?,?)`, actor, action, target, ts)
+	return d.AuditWith(actor, action, target, "", ts)
+}
+
+// AuditWith 记一条审计（含变更摘要 detail）；写入后按上限修剪最旧记录，防无限增长。
+func (d *DB) AuditWith(actor, action, target, detail string, ts int64) error {
+	_, err := d.sql.Exec(`INSERT INTO audit(actor,action,target,detail,created_at) VALUES(?,?,?,?,?)`, actor, action, target, detail, ts)
+	if err != nil {
+		return err
+	}
+	_ = d.pruneAudit()
+	return nil
+}
+
+// AuditMax 返回审计保留上限（meta audit_max，默认 5000）。
+func (d *DB) AuditMax() int {
+	v, ok, _ := d.GetMeta("audit_max")
+	if !ok {
+		return auditDefaultMax
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(v)))
+	if err != nil || n < 100 || n > 100000 {
+		return auditDefaultMax
+	}
+	return n
+}
+
+// pruneAudit 只留最近 max 条，删更旧的。
+func (d *DB) pruneAudit() error {
+	max := d.AuditMax()
+	var total int
+	if err := d.sql.QueryRow(`SELECT COUNT(*) FROM audit`).Scan(&total); err != nil {
+		return err
+	}
+	if total <= max {
+		return nil
+	}
+	_, err := d.sql.Exec(`DELETE FROM audit WHERE id NOT IN (SELECT id FROM audit ORDER BY id DESC LIMIT ?)`, max)
 	return err
 }
 
@@ -549,12 +590,16 @@ type AuditEntry struct {
 	Actor     string `json:"actor"`
 	Action    string `json:"action"`
 	Target    string `json:"target"`
+	Detail    string `json:"detail"`
 	CreatedAt int64  `json:"created_at"`
 }
 
 func (d *DB) ListAudit(limit int) ([]AuditEntry, error) {
+	if limit <= 0 {
+		limit = 100
+	}
 	rows, err := d.sql.Query(
-		`SELECT id,actor,action,target,created_at FROM audit ORDER BY id DESC LIMIT ?`, limit)
+		`SELECT id,actor,action,target,detail,created_at FROM audit ORDER BY id DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -562,12 +607,59 @@ func (d *DB) ListAudit(limit int) ([]AuditEntry, error) {
 	var out []AuditEntry
 	for rows.Next() {
 		var a AuditEntry
-		if err := rows.Scan(&a.ID, &a.Actor, &a.Action, &a.Target, &a.CreatedAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.Actor, &a.Action, &a.Target, &a.Detail, &a.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+// ListAuditFiltered 按 操作者/动作/关键字 过滤 + 分页；返回 (本页条目, 过滤后总数)。
+func (d *DB) ListAuditFiltered(actor, action, q string, limit, offset int) ([]AuditEntry, int, error) {
+	where := " WHERE (1=1)"
+	args := []any{}
+	if actor != "" {
+		where += " AND actor=?"
+		args = append(args, actor)
+	}
+	if action != "" {
+		where += " AND action=?"
+		args = append(args, action)
+	}
+	if q != "" {
+		where += " AND (target LIKE ? OR detail LIKE ? OR actor LIKE ?)"
+		kw := "%" + q + "%"
+		args = append(args, kw, kw, kw)
+	}
+	var total int
+	if err := d.sql.QueryRow(`SELECT COUNT(*) FROM audit`+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 1000 {
+		limit = 1000
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	rows, err := d.sql.Query(`SELECT id,actor,action,target,detail,created_at FROM audit`+where+` ORDER BY id DESC LIMIT ? OFFSET ?`,
+		append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []AuditEntry
+	for rows.Next() {
+		var a AuditEntry
+		if err := rows.Scan(&a.ID, &a.Actor, &a.Action, &a.Target, &a.Detail, &a.CreatedAt); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, a)
+	}
+	return out, total, rows.Err()
 }
 
 var ErrNotFound = errors.New("not found")

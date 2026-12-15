@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"mykey/internal/crypto"
 	"mykey/internal/store"
 )
 
@@ -359,10 +358,9 @@ func (s *Service) RollbackDocItem(actor, fullName string, toVersion int) (int, e
 		return 0, err
 	}
 	curDoc.UpsertItem(*oldItem)
-	if err := s.saveAccountDocAction(actor, acct, curDoc, "rollback", fullName); err != nil {
+	if err := s.saveAccountDocAction(actor, acct, curDoc, "rollback", fmt.Sprintf("%s@v%d", fullName, toVersion)); err != nil {
 		return 0, err
 	}
-	_ = s.DB.Audit(actor, "rollback", fmt.Sprintf("%s@v%d", fullName, toVersion), crypto.NowUnix())
 	updated, err := s.DB.GetAccountByID(acct.ID)
 	if err != nil {
 		return 0, err

@@ -1197,18 +1197,25 @@ func cmdWeb(args []string) {
 			writeErr(w, 405, "method not allowed")
 			return
 		}
+		q := r.URL.Query()
 		limit := 100
-		if v := r.URL.Query().Get("limit"); v != "" {
+		if v := q.Get("limit"); v != "" {
 			if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 1000 {
 				limit = n
 			}
 		}
-		entries, err := svc.DB.ListAudit(limit)
+		offset := 0
+		if v := q.Get("offset"); v != "" {
+			if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+				offset = n
+			}
+		}
+		entries, total, err := svc.DB.ListAuditFiltered(q.Get("actor"), q.Get("action"), q.Get("q"), limit, offset)
 		if err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
-		writeJSON(w, entries)
+		writeJSON(w, map[string]any{"items": entries, "total": total, "max": svc.DB.AuditMax()})
 	})
 
 	// 供 AI 路径的 API（带 token 头）
