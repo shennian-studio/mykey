@@ -134,6 +134,10 @@
   .secret-row:hover{background:var(--paper2)}
   .secret-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
   .secret-row.kbd{box-shadow:inset 0 0 0 2px var(--accent)}
+  .secret-row.inline-editing{box-shadow:inset 0 0 0 2px var(--accent);background:var(--paper2)}
+  .inline-edit-input{width:100%;min-width:0;font:13.5px var(--mono);padding:5px 8px;border:1px solid var(--accent);border-radius:3px;background:var(--paper);color:var(--ink);box-shadow:0 0 0 1px var(--accent)}
+  .inline-edit-input:focus{outline:none}
+  .inline-edit-acts .btn{height:30px;padding:0 12px;font-size:12.5px}
   .chip-pin{color:var(--accent);border-color:var(--accent)}
   /* 分组树：按 / 层级逐级缩进，子级计数汇总 */
   .tree-head{display:flex;align-items:center;gap:8px;margin:2px 0 8px}
@@ -171,6 +175,12 @@
   .set-block{border:1px solid var(--line);border-radius:4px;padding:16px 18px;background:var(--paper)}
   .set-block h3{margin:0 0 10px;font-family:var(--serif);font-size:16px}
   .bk-row{display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid var(--line);font-size:13px;flex-wrap:wrap}
+  /* 审计日志：四列表格，对象列过长省略号 */
+  .audit-table{border:1px solid var(--line);border-radius:4px;overflow:hidden}
+  .audit-h,.audit-row{display:grid;grid-template-columns:128px 128px 88px minmax(0,1fr);gap:10px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--line)}
+  .audit-h{background:var(--paper2);color:var(--dim);font:11px var(--mono);letter-spacing:.06em;text-transform:uppercase}
+  .audit-row:last-child{border-bottom:none}
+  .audit-h span:last-child,.audit-row span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .strength{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:8px}
   .strength>div{height:100%;transition:width .15s}
   .checkrow{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:10px;font-size:13px;color:var(--ink2)}
@@ -504,6 +514,27 @@
           </template>
           <p class="dim" style="margin-top:10px">恢复请在终端执行：<code class="mono">mykey backup restore &lt;文件&gt;</code>（会覆盖当前库，旧库留 .pre-restore；恢复后重启 Web 再解锁）。</p>
         </div>
+        <div class="set-block" style="margin-top:26px">
+          <h3>审计日志</h3>
+          <p class="dim" style="margin:4px 0 10px">记录谁、在什么时候、对哪条做了什么（创建/改名/备注/收藏/删除/回滚/备份等）。只记元信息，不含密钥值。</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <button type="button" class="btn" @click="loadAudit()" :disabled="audit.loading" x-text="audit.loading ? '加载中…' : '刷新审计日志'"></button>
+            <span class="dim" x-show="audit.items.length" x-text="audit.items.length+' 条（最多 200）'"></span>
+          </div>
+          <p class="err" x-show="audit.err" x-text="audit.err"></p>
+          <div x-show="!audit.loading && !audit.items.length" class="dim" style="padding:6px 2px">暂无记录，点上方按钮加载。</div>
+          <div x-show="audit.items.length" class="audit-table">
+            <div class="audit-h"><span>时间</span><span>操作者</span><span>动作</span><span>对象</span></div>
+            <template x-for="a in audit.items" :key="a.id">
+              <div class="audit-row">
+                <span class="mono" x-text="fmtTime(a.created_at)"></span>
+                <span class="mono" x-text="a.actor"></span>
+                <span><span class="chip" x-text="a.action"></span></span>
+                <span class="mono" x-text="a.target || '—'"></span>
+              </div>
+            </template>
+          </div>
+        </div>
       </section>
     </div>
   </template>
@@ -778,6 +809,95 @@
 })();
 </script>
 <script>
+/* 双击行内编辑：独立于 Alpine 生命周期，事件时再取组件数据。
+   双击表格行的非按钮区域 → 条目名/备注变输入框，Enter 保存、Esc 取消。 */
+(function(){
+  function data(){
+    try{ const el=document.querySelector('[x-data]'); return (el && window.Alpine) ? Alpine.$data(el) : null; }catch(e){ return null; }
+  }
+  let editing=null; // {row, name, note}
+  function start(row){
+    if(!row || row.querySelector('.inline-edit-input')) return;
+    if(editing) cancel();
+    const nameEl=row.querySelector('.secret-name');
+    const noteEl=row.querySelector('.secret-note');
+    if(!nameEl) return;
+    row.dataset.__orig=row.innerHTML;
+    row.classList.add('inline-editing');
+    editing={row:row, name:nameEl.textContent, note:noteEl?noteEl.textContent:''};
+    const mk=function(val,role){
+      const i=document.createElement('input');
+      i.type='text'; i.className='inline-edit-input'; i.value=val; i.dataset.role=role;
+      i.addEventListener('keydown',onKey);
+      return i;
+    };
+    const ni=mk(editing.name,'name');
+    nameEl.replaceWith(ni);
+    if(noteEl){
+      const ni2=mk(editing.note,'note');
+      noteEl.replaceWith(ni2);
+    }
+    const acts=row.querySelector('.secret-actions');
+    if(acts){
+      const wrap=document.createElement('div');
+      wrap.className='secret-actions inline-edit-acts';
+      const save=document.createElement('button');
+      save.type='button'; save.className='btn'; save.textContent='保存';
+      const canc=document.createElement('button');
+      canc.type='button'; canc.className='btn ghost'; canc.textContent='取消';
+      save.addEventListener('click',function(e){ e.stopPropagation(); saveNow(); });
+      canc.addEventListener('click',function(e){ e.stopPropagation(); cancel(); });
+      wrap.appendChild(save); wrap.appendChild(canc);
+      acts.replaceWith(wrap);
+    }
+    ni.focus(); ni.select();
+  }
+  function onKey(e){
+    if(!editing) return;
+    if(e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); saveNow(); }
+    else if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); cancel(); }
+  }
+  async function saveNow(){
+    if(!editing) return;
+    const row=editing.row;
+    const full=row.dataset.full;
+    const oldName=editing.name, oldNote=editing.note;
+    const d=data();
+    const ni=row.querySelector('input[data-role=name]');
+    const noteI=row.querySelector('input[data-role=note]');
+    const newName=ni?ni.value.trim():oldName;
+    const newNote=noteI?noteI.value.trim():oldNote;
+    try{
+      if(newName && newName!==oldName){
+        const r=await fetch('/api/secrets/rename',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({old:full,new:newName})});
+        const j=await r.json().catch(()=>({}));
+        if(!r.ok){ if(d) d.toast(j.error||'改名失败', true); return; }
+      }
+      if(newNote!==oldNote){
+        const r=await fetch('/api/secrets/note',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({full:full,note:newNote})});
+        const j=await r.json().catch(()=>({}));
+        if(!r.ok){ if(d) d.toast(j.error||'备注保存失败', true); return; }
+      }
+      editing=null;
+      const full2=(newName&&newName!==oldName)?full.replace(/\/[^/]+$/,'/'+newName):full;
+      if(d){ d.toast('已更新 '+full2); d.refreshList(); }
+    }catch(err){ if(d) d.toast('网络错误：'+err.message, true); }
+  }
+  function cancel(){
+    if(!editing) return;
+    const row=editing.row;
+    editing=null;
+    row.classList.remove('inline-editing');
+    if(row.dataset.__orig!==undefined){ row.innerHTML=row.dataset.__orig; delete row.dataset.__orig; }
+  }
+  document.addEventListener('dblclick', function(e){
+    const row=e.target.closest('.secret-row'); if(!row) return;
+    if(e.target.closest('button')) return; // 按钮有各自行为，不转行内编辑
+    start(row);
+  });
+})();
+</script>
+<script>
 function mykeyApp(){
   return {
     initialized:false, unlocked:false, busy:false, errText:'',
@@ -790,6 +910,7 @@ function mykeyApp(){
     editModal:{open:false, full:'', name:'', group:'', kind:'apikey', accountLabel:'', account:'', note:'', value:'', show:false, busy:false, err:''},
     storeModal:{open:false},
     imp:{text:'', busy:false, err:'', lines:[], summary:'', done:'', fileName:''},
+    audit:{items:[],loading:false,err:''},
     keysOpen:false, kbdIdx:-1,
     gen:{on:false, lower:true, upper:true, digits:true, symbols:true, len:24, value:''},
     form:{name:'',group:'',kind:'apikey',accountLabel:'',account:'',note:'',value:''},
@@ -1505,6 +1626,16 @@ function mykeyApp(){
         this.bk.loaded=true;
       }catch(e){ this.bk.err='网络错误：'+e.message; }
       finally{ this.bk.busy=false; }
+    },
+    async loadAudit(){
+      this.audit.loading=true; this.audit.err='';
+      try{
+        const r = await fetch('/api/audit?limit=200');
+        const j = await r.json().catch(()=>null);
+        if(!r.ok || !Array.isArray(j)){ this.audit.err=(j&&j.error)||'加载失败'; return; }
+        this.audit.items=j;
+      }catch(e){ this.audit.err='网络错误：'+e.message; }
+      finally{ this.audit.loading=false; }
     },
     async saveSettings(){
       this.bk.busy=true; this.bk.err='';

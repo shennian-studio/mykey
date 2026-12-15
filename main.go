@@ -975,6 +975,54 @@ func cmdWeb(args []string) {
 			writeErr(w, 405, "method not allowed")
 		}
 	})
+	// 行内编辑：只改条目名（保留历史，不新建条目）
+	mux.HandleFunc("/api/secrets/rename", func(w http.ResponseWriter, r *http.Request) {
+		if !svc.Unlocked() {
+			writeErr(w, 401, "未解锁")
+			return
+		}
+		if r.Method != "POST" {
+			writeErr(w, 405, "method not allowed")
+			return
+		}
+		var req struct {
+			Old string `json:"old"`
+			New string `json:"new"`
+		}
+		if err := decodeJSON(r, &req); err != nil || req.Old == "" || req.New == "" {
+			writeErr(w, 400, "old/new 不能为空")
+			return
+		}
+		if err := svc.RenameDocItem("you(web)", req.Old, req.New); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true})
+	})
+	// 行内编辑：只改备注，值不动
+	mux.HandleFunc("/api/secrets/note", func(w http.ResponseWriter, r *http.Request) {
+		if !svc.Unlocked() {
+			writeErr(w, 401, "未解锁")
+			return
+		}
+		if r.Method != "POST" {
+			writeErr(w, 405, "method not allowed")
+			return
+		}
+		var req struct {
+			Full string `json:"full"`
+			Note string `json:"note"`
+		}
+		if err := decodeJSON(r, &req); err != nil || req.Full == "" {
+			writeErr(w, 400, "full 不能为空")
+			return
+		}
+		if err := svc.SetDocItemNote("you(web)", req.Full, req.Note); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true})
+	})
 	mux.HandleFunc("/api/secrets/", func(w http.ResponseWriter, r *http.Request) {
 		if !svc.Unlocked() {
 			writeErr(w, 401, "未解锁")
@@ -1047,6 +1095,30 @@ func cmdWeb(args []string) {
 		default:
 			writeErr(w, 405, "method not allowed")
 		}
+	})
+
+	// 审计日志：谁、何时、做了什么（读，需解锁）
+	mux.HandleFunc("/api/audit", func(w http.ResponseWriter, r *http.Request) {
+		if !svc.Unlocked() {
+			writeErr(w, 401, "未解锁")
+			return
+		}
+		if r.Method != "GET" {
+			writeErr(w, 405, "method not allowed")
+			return
+		}
+		limit := 100
+		if v := r.URL.Query().Get("limit"); v != "" {
+			if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 1000 {
+				limit = n
+			}
+		}
+		entries, err := svc.DB.ListAudit(limit)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, entries)
 	})
 
 	// 供 AI 路径的 API（带 token 头）

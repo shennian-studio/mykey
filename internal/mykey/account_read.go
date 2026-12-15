@@ -211,7 +211,7 @@ func (s *Service) DeleteDocItem(actor, fullName string) error {
 		return store.ErrNotFound
 	}
 	// 删除也保存为新账号版本；账号行保留为墓碑，历史和回滚仍可寻址。
-	return s.saveAccountDocAction(actor, acct, doc, "delete")
+	return s.saveAccountDocAction(actor, acct, doc, "delete", fullName)
 }
 
 func (s *Service) SetDocPinned(fullName string, pinned bool) error {
@@ -299,7 +299,7 @@ func (s *Service) RollbackDocItem(actor, fullName string, toVersion int) (int, e
 		return 0, err
 	}
 	curDoc.UpsertItem(*oldItem)
-	if err := s.saveAccountDocAction(actor, acct, curDoc, "rollback"); err != nil {
+	if err := s.saveAccountDocAction(actor, acct, curDoc, "rollback", fullName); err != nil {
 		return 0, err
 	}
 	_ = s.DB.Audit(actor, "rollback", fmt.Sprintf("%s@v%d", fullName, toVersion), crypto.NowUnix())

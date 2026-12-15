@@ -133,10 +133,10 @@ func acctVersion(a *store.Account) int {
 
 // saveAccountDoc 加密并落库（新建或更新 + 归档版本）。
 func (s *Service) saveAccountDoc(actor string, acct *store.Account, doc *AccountDoc) error {
-	return s.saveAccountDocAction(actor, acct, doc, "set")
+	return s.saveAccountDocAction(actor, acct, doc, "set", "")
 }
 
-func (s *Service) saveAccountDocAction(actor string, acct *store.Account, doc *AccountDoc, action string) error {
+func (s *Service) saveAccountDocAction(actor string, acct *store.Account, doc *AccountDoc, action, target string) error {
 	now := crypto.NowUnix()
 	isNew := acct == nil
 	var newVersion int
@@ -188,11 +188,13 @@ func (s *Service) saveAccountDocAction(actor string, acct *store.Account, doc *A
 			return err
 		}
 	}
-	label := row.Site
-	if row.AccountLabel != "" {
-		label += ":" + row.AccountLabel
+	if target == "" {
+		target = row.Site
+		if row.AccountLabel != "" {
+			target += ":" + row.AccountLabel
+		}
 	}
-	return s.DB.Audit(actor, action, label, now)
+	return s.DB.Audit(actor, action, target, now)
 }
 
 // ---- 账号文档对外操作（写入走这里；读取在 account_read.go） ----
@@ -274,7 +276,7 @@ func (s *Service) RenameDocItem(actor, fullName, newName string) error {
 		}
 	}
 	item.Name = newName
-	return s.saveAccountDocAction(actor, acct, doc, "rename")
+	return s.saveAccountDocAction(actor, acct, doc, "rename", fullName)
 }
 
 // SetDocItemNote 只改备注：值、类型、名字都不动，也不重新加密密钥内容。
@@ -291,7 +293,7 @@ func (s *Service) SetDocItemNote(actor, fullName, note string) error {
 		return nil
 	}
 	item.Note = note
-	return s.saveAccountDocAction(actor, acct, doc, "note")
+	return s.saveAccountDocAction(actor, acct, doc, "note", fullName)
 }
 
 // GetAccountItemValue 取一条值（useYou=true 主密码路径；false 服务路径）。

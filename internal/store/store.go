@@ -21,7 +21,8 @@ func Open(path string) (*DB, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)"
+	// 单进程场景：用回滚日志（DELETE）而非 WAL，避免多进程复检把旧帧盖回主库。
+	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(DELETE)&_pragma=foreign_keys(1)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -36,8 +37,16 @@ func Open(path string) (*DB, error) {
 func (d *DB) Close() error { return d.sql.Close() }
 
 // Checkpoint 把 WAL 落盘到主库（备份/恢复前用，避免拷到旧主库丢未落盘写）。
+// 非 WAL 模式（回滚日志）主库文件始终最新，无需落盘，直接返回成功。
 func (d *DB) Checkpoint() (bool, error) {
-	var mode, pages, ckpt string
+	var mode string
+	if err := d.sql.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err != nil {
+		return false, err
+	}
+	if !strings.EqualFold(mode, "wal") {
+		return false, nil
+	}
+	var pages, ckpt string
 	// PRAGMA wal_checkpoint(TRUNCATE) 返回 busy, log pages, checkpointed pages
 	err := d.sql.QueryRow(`PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&mode, &pages, &ckpt)
 	if err != nil {
@@ -531,11 +540,11 @@ func (d *DB) Audit(actor, action, target string, ts int64) error {
 }
 
 type AuditEntry struct {
-	ID        int64
-	Actor     string
-	Action    string
-	Target    string
-	CreatedAt int64
+	ID        int64  `json:"id"`
+	Actor     string `json:"actor"`
+	Action    string `json:"action"`
+	Target    string `json:"target"`
+	CreatedAt int64  `json:"created_at"`
 }
 
 func (d *DB) ListAudit(limit int) ([]AuditEntry, error) {
