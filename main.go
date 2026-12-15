@@ -865,6 +865,7 @@ func cmdWeb(args []string) {
 			}
 			icoCell := `<div class="secret-ico" style="--ico-h:` + strconv.Itoa(hueFor(siteKey)) + `" title="` + html.EscapeString(siteKey) + `">` + html.EscapeString(ico) + `</div>`
 			fmt.Fprintf(w, `<div class="secret-row" data-full="%s" data-search="%s" data-ver="%d" data-site="%s" data-acct="%s" data-account="%s" data-kind="%s" tabindex="0">
+				<span class="grip" title="拖动排序">⠿</span>
 				%s
 				<div class="secret-main" title="%s">
 					<span class="secret-name">%s</span>

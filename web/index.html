@@ -89,6 +89,10 @@
   .tree-item[draggable="true"],.secret-row[draggable="true"]{cursor:grab}
   .tree-item.drag-src,.secret-row.drag-src{opacity:.45}
   .tree-item.drag-over,.secret-row.drag-over{outline:2px dashed var(--accent);outline-offset:-2px;opacity:1}
+  /* 拖柄提示（悬停出现） */
+  .grip{color:var(--dim);opacity:0;transition:opacity .12s;flex:0 0 auto;font-size:12px;cursor:grab;user-select:none}
+  .tree-item:hover .grip,.secret-row:hover .grip{opacity:.75}
+  .tree-item .grip{margin-left:2px}
   .side-tree{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-gutter:stable}
   .side-tree::-webkit-scrollbar{width:6px}
   .side-tree::-webkit-scrollbar-thumb{background:var(--line2);border-radius:3px}
@@ -158,7 +162,9 @@
   .list-head{display:grid;grid-template-columns:var(--list-cols);column-gap:14px;align-items:center;padding:6px 14px;color:var(--dim);font:11px var(--mono);letter-spacing:.06em;text-transform:uppercase}
   .list-head span:last-child{text-align:right}
   /* 数据行：圆角卡片（Edge 收藏夹感），逐列对齐，悬停提亮 */
-  .secret-row{display:grid;grid-template-columns:var(--list-cols);column-gap:14px;align-items:center;padding:10px 14px;margin:0 0 6px;background:var(--paper2);border:1px solid var(--line);border-radius:8px}
+  .secret-row{display:grid;grid-template-columns:var(--list-cols);column-gap:14px;align-items:center;padding:10px 14px;margin:0 0 6px;background:var(--paper2);border:1px solid var(--line);border-radius:8px;position:relative}
+  .secret-row .grip{position:absolute;left:3px;top:50%;transform:translateY(-50%);z-index:2;opacity:0;transition:opacity .12s;color:var(--dim);font-size:11px;cursor:grab;user-select:none}
+  .secret-row:hover .grip{opacity:.8}
   .secret-row:hover{background:var(--paper3);border-color:var(--line2)}
   .secret-row:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
   .secret-row.kbd{box-shadow:0 0 0 2px var(--accent)}
@@ -462,7 +468,7 @@
             <div class="side-tree tree-list">
               <button type="button" class="tree-item side-all" :class="{on: !groupFilter && !accountFilter}" @click="setGroup('','')"><span class="ico"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z"/></svg></span><span class="tn">全部</span><span class="tc" x-text="total"></span></button>
               <template x-for="t in visibleTree()" :key="t.path">
-                <button type="button" class="tree-item" :class="{on: isTreeOn(t), parent: t.hasChildren, 'drag-src': dragSite===siteOf(t.path), 'drag-over': dragOverSite===siteOf(t.path) && dragSite && dragSite!==siteOf(t.path)}" :style="'padding-left:'+(10+t.depth*18)+'px;--ico-h:'+hue(siteOf(t.path))" @click="onTreeClick(t)" :draggable="t.depth===0" @dragstart="onSiteDragStart($event,t)" @dragover.prevent="onSiteDragOver($event,t)" @drop.prevent="onSiteDrop($event,t)" :data-site="siteOf(t.path)"><span class="caret" x-text="t.hasChildren ? (isExpanded(t.path) ? '▾' : '▸') : ''"></span><span class="ico"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.7l1.2 1.6h5.1A1.5 1.5 0 0 1 14 6.1v6.4A1.5 1.5 0 0 1 12.5 14h-9A1.5 1.5 0 0 1 2 12.5z"/></svg></span><span class="tn" x-text="t.label"></span><span class="tc" x-text="t.count"></span><span class="tree-rename" x-show="t.depth===0" @click.stop="openRenameGroup(siteOf(t.path))" title="重命名分组"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M11.3 2.6a1.5 1.5 0 0 1 2.1 2.1L6.1 12 3 13l1-3.1z"/></svg></span></button>
+                <div role="button" tabindex="0" class="tree-item" :class="{on: isTreeOn(t), parent: t.hasChildren}" :style="'padding-left:'+(10+t.depth*18)+'px;--ico-h:'+hue(siteOf(t.path))" @click="onTreeClick(t)" @keydown.enter.prevent="onTreeClick(t)" @keydown.space.prevent="onTreeClick(t)" :data-site="siteOf(t.path)"><span class="caret" x-text="t.hasChildren ? (isExpanded(t.path) ? '▾' : '▸') : ''"></span><span class="ico"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.7l1.2 1.6h5.1A1.5 1.5 0 0 1 14 6.1v6.4A1.5 1.5 0 0 1 12.5 14h-9A1.5 1.5 0 0 1 2 12.5z"/></svg></span><span class="tn" x-text="t.label"></span><span class="tc" x-text="t.count"></span><span class="grip" x-show="t.depth===0" title="拖动排序">⠿</span><span class="tree-rename" x-show="t.depth===0" @click.stop="openRenameGroup(siteOf(t.path))" title="重命名分组"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M11.3 2.6a1.5 1.5 0 0 1 2.1 2.1L6.1 12 3 13l1-3.1z"/></svg></span></div>
               </template>
             </div>
           </aside>
@@ -965,53 +971,76 @@
     cancel();
   }, true);
 })();
-/* ---- 条目拖拽排序（仅「手动」排序模式下允许；同分组内重排） ---- */
+/* ---- 拖拽排序：指针事件实现（不依赖原生 HTML5 DnD，任何浏览器都能拖） ----
+   分组（侧栏 .tree-item）与条目（列表 .secret-row）共用：
+   pointerdown 记录源 → 移动超阈值进入拖动 → 高亮悬停目标 → pointerup 触发排序。 */
 (function(){
-  let dragFrom=null, dragOverRow=null;
+  let src=null, overEl=null, moved=false, sx=0, sy=0, suppressClick=false;
   function d(){ const m=document.querySelector('main[x-data]'); return m?Alpine.$data(m):null; }
-  function cleanup(){
-    if(dragOverRow){ dragOverRow.classList.remove('drag-over'); dragOverRow=null; }
-    if(dragFrom){ const r=document.querySelector('.secret-row[data-full="'+dragFrom+'"]'); if(r) r.classList.remove('drag-src'); }
-    dragFrom=null;
+  function clearVisual(){
+    document.querySelectorAll('.drag-src,.drag-over').forEach(el=>el.classList.remove('drag-src','drag-over'));
   }
-  document.addEventListener('dragstart', function(e){
-    const row=e.target.closest('.secret-row'); if(!row) return;
-    const dd=d(); if(!dd || dd.sortBy!=='manual'){ e.preventDefault(); return; }
-    dragFrom=row.dataset.full; row.classList.add('drag-src');
-    if(e.dataTransfer){ e.dataTransfer.effectAllowed='move'; try{ e.dataTransfer.setData('text/plain',dragFrom); }catch(_){} }
+  function canDragEl(el){
+    return el && (el.classList.contains('secret-row') || (el.classList.contains('tree-item') && (el.dataset.site||'')));
+  }
+  document.addEventListener('pointerdown', function(e){
+    if(e.button!==0) return;
+    const el=e.target.closest('.tree-item,.secret-row');
+    if(!canDragEl(el)) return;
+    // 行内编辑输入框 / 按钮 / 重命名铅笔 / 链接 不触发拖拽
+    if(e.target.closest('button,input,textarea,select,a,.tree-rename,.inline-edit-input,.inline-edit-acts')) return;
+    src=el; moved=false; sx=e.clientX; sy=e.clientY;
   }, true);
-  document.addEventListener('dragover', function(e){
-    if(!dragFrom) return;
-    const dd=d(); if(!dd || dd.sortBy!=='manual') return;
-    const row=e.target.closest('.secret-row'); if(!row) return;
-    e.preventDefault();
-    if(e.dataTransfer) e.dataTransfer.dropEffect='move';
-    if(dragOverRow && dragOverRow!==row) dragOverRow.classList.remove('drag-over');
-    dragOverRow=row; row.classList.add('drag-over');
+  document.addEventListener('pointermove', function(e){
+    if(!src) return;
+    if(!moved){
+      if(Math.abs(e.clientX-sx)+Math.abs(e.clientY-sy) < 7) return;
+      moved=true; suppressClick=true;
+      src.classList.add('drag-src');
+    }
+    try{ e.preventDefault(); }catch(_){}
+    const t=document.elementFromPoint(e.clientX,e.clientY);
+    const over=t?t.closest('.tree-item,.secret-row'):null;
+    if(overEl && overEl!==over) overEl.classList.remove('drag-over');
+    overEl=(over && over!==src && canDragEl(over))?over:null;
+    if(overEl) overEl.classList.add('drag-over');
   }, true);
-  document.addEventListener('drop', async function(e){
-    const row=e.target.closest('.secret-row'); if(!row || !dragFrom) return;
-    const dd=d(); if(!dd || dd.sortBy!=='manual'){ cleanup(); return; }
-    e.preventDefault();
-    const wrap=row.closest('#secretList'); if(!wrap){ cleanup(); return; }
-    const fromRow=wrap.querySelector('.secret-row[data-full="'+dragFrom+'"]');
-    if(!fromRow || fromRow===row){ cleanup(); return; }
-    if(fromRow.dataset.site!==row.dataset.site){ dd.toast('拖动排序在同一分组内进行'); cleanup(); return; }
-    const rows=[...wrap.querySelectorAll('.secret-row')];
-    const idxFrom=rows.indexOf(fromRow), idxTo=rows.indexOf(row);
-    const arr=rows.map(r=>r.dataset.full);
-    arr.splice(idxFrom,1);
-    const ti=arr.indexOf(row.dataset.full);
-    arr.splice(ti+(idxFrom<idxTo?1:0),0,dragFrom);
-    const full=dragFrom; cleanup();
-    try{
-      const r=await fetch('/api/secrets/order',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order:arr})});
-      if(!r.ok){ const j=await r.json().catch(()=>({})); dd.toast(j.error||'排序保存失败', true); }
-      else dd.toast('已保存排序');
-    }catch(err){ dd.toast('网络错误：'+err.message, true); }
-    dd.refreshList();
+  document.addEventListener('pointerup', function(e){
+    if(!src) return;
+    const s=src, t=overEl;
+    src=null; overEl=null;
+    clearVisual();
+    if(!moved || !t || t===s) return;
+    if(s.classList.contains('tree-item') && t.classList.contains('tree-item')){
+      const dd=d(); if(!dd) return;
+      const from=s.dataset.site, to=t.dataset.site;
+      if(from && to && from!==to) dd.moveSite(from,to);
+    } else if(s.classList.contains('secret-row') && t.classList.contains('secret-row')){
+      const dd=d(); if(!dd) return;
+      const wrap=s.closest('#secretList');
+      if(!wrap || t.closest('#secretList')!==wrap) return;
+      if(s.dataset.site!==t.dataset.site){ dd.toast('拖动排序在同一分组内进行'); return; }
+      const rows=[...wrap.querySelectorAll('.secret-row')];
+      const arr=rows.map(r=>r.dataset.full);
+      const fi=arr.indexOf(s.dataset.full), ti=arr.indexOf(t.dataset.full);
+      if(fi<0||ti<0||fi===ti) return;
+      arr.splice(fi,1);
+      arr.splice(arr.indexOf(t.dataset.full)+(fi<ti?1:0),0,s.dataset.full);
+      dd.sortBy='manual'; // 拖拽即视为手动排序
+      fetch('/api/secrets/order',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order:arr})})
+        .then(r=>r.json().then(j=>({ok:r.ok,j})).catch(()=>({ok:r.ok,j:{}})))
+        .then(({ok,j})=>{ if(!ok){ dd.toast(j.error||'排序保存失败', true); } else dd.toast('已保存排序'); dd.refreshList(); })
+        .catch(err=>{ dd.toast('网络错误：'+err.message, true); dd.refreshList(); });
+    }
   }, true);
-  document.addEventListener('dragend', cleanup, true);
+  document.addEventListener('pointercancel', function(){ src=null; overEl=null; clearVisual(); }, true);
+  // 拖完抑制紧接的 click，避免拖拽被当成点击；短暂后复位防误吞后续点击
+  document.addEventListener('click', function(e){
+    if(suppressClick){ e.stopPropagation(); e.preventDefault(); suppressClick=false; }
+  }, true);
+  document.addEventListener('pointerup', function(){
+    setTimeout(function(){ suppressClick=false; }, 400);
+  }, true);
 })();
 </script>
 <script>
@@ -1021,7 +1050,7 @@ function mykeyApp(){
     password:'', query:'', showVal:false, editing:false, route:'store',
     page:1, perPage:50, total:0, loading:false, _searchTimer:null, _routeInit:false,
     sortBy:'', groupFilter:'', accountFilter:'', pinnedOnly:false, tree:[], treeOpen:false, expandedSet:{}, pinnedMap:{}, composing:false,
-    siteOrder:[], dragSite:'', dragOverSite:'',
+    siteOrder:[],
         bk:{enabled:false, interval_hours:24, keep:10, include_root:true, dir:'', resolved_dir:'', last_auto_at:0, last_manual_at:0, next_auto_at:0, list:[], busy:false, err:'', loaded:false},
     drawer:{open:false,title:'',sub:'',group:'',kind:'',version:0,pinned:false,accountLabel:'',account:'',note:'',updated_at:0,value:''},
     rowMenu:{open:false, full:'', x:0, y:0, pinned:false},
@@ -1277,19 +1306,6 @@ function mykeyApp(){
       });
       this.tree=list;
     },
-    onSiteDragStart(ev, t){
-      this.dragSite=siteOf(t.path);
-      if(ev.dataTransfer){ ev.dataTransfer.effectAllowed='move'; try{ ev.dataTransfer.setData('text/plain', this.dragSite); }catch(e){} }
-    },
-    onSiteDragOver(ev, t){
-      this.dragOverSite=siteOf(t.path);
-    },
-    onSiteDrop(ev, t){
-      const from=this.dragSite, to=siteOf(t.path);
-      this.dragSite=''; this.dragOverSite='';
-      if(!from || from===to) return;
-      this.moveSite(from,to);
-    },
     async moveSite(from,to){
       const base=(this.siteOrder&&this.siteOrder.length)?this.siteOrder:(this.tree.filter(x=>x.depth===0).map(x=>x.path));
       const order=base.slice();
@@ -1362,10 +1378,9 @@ function mykeyApp(){
     },
     setSort(){ this.page=1; this.loadPage(); this.replaceHash(); },
     syncRowDraggable(){
-      // 仅「手动」排序下允许行拖拽（HTML5 DnD 要求源元素可拖动）
+      // 拖拽走指针事件实现；显式禁用原生 HTML5 DnD，避免双通道
       const wrap=document.getElementById('secretList'); if(!wrap) return;
-      const manual = this.sortBy==='manual';
-      wrap.querySelectorAll('.secret-row').forEach(r=>{ r.draggable = manual; });
+      wrap.querySelectorAll('.secret-row').forEach(r=>{ r.draggable = false; });
     },
     get hasNext(){ return this.page*this.perPage < this.total; },
     lastPage(){ const n = Math.max(1, Math.ceil(this.total/Math.max(1,this.perPage))); return n; },
