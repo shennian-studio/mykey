@@ -65,8 +65,9 @@
   /* 全部页：左分组边栏 + 右主区 */
   .list-layout{display:grid;grid-template-columns:248px minmax(0,1fr);gap:22px;flex:1 1 auto;min-height:0;align-items:stretch}
   .side-panel{padding-right:16px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
-  .tree-item .caret{flex:0 0 auto;width:14px;text-align:center;color:var(--dim);font-size:11px}
+  .tree-item .caret{position:relative;flex:0 0 auto;width:14px;text-align:center;color:var(--dim);font-size:12px}
   .tree-item.parent .caret{cursor:pointer;user-select:none}
+  .tree-item.parent .caret::after{content:'';position:absolute;left:-9px;right:-3px;top:-9px;bottom:-9px;z-index:2}
   .tree-item.parent .caret:hover{color:var(--ink)}
   .tree-item.parent{cursor:pointer}
   .tree-item.parent.on{background:var(--paper2)}
