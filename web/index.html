@@ -84,16 +84,20 @@
   .list-section .toolbar{flex:0 0 auto}
   .list-section .pager{flex:0 0 auto;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
   /* 导入页：内容在剩余空间垂直居中 */
-  .store-section{flex:1 1 auto;display:flex;flex-direction:column;justify-content:center;min-height:0;margin-bottom:0}
+  .store-section{flex:1 1 auto;display:flex;flex-direction:column;justify-content:flex-start;min-height:0;margin-bottom:0;overflow-y:auto}
+  /* 导入表单：Edge 圆角卡片 */
+  .store-section form{background:var(--paper2);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin-top:4px}
+  .store-section form textarea{border-radius:8px}
   #secretList{flex:1 1 auto;min-height:180px;overflow-y:auto;padding-right:14px;scrollbar-gutter:stable}
   #secretList::-webkit-scrollbar{width:8px}
   #secretList::-webkit-scrollbar-thumb{background:var(--line2);border-radius:4px}
   #secretList::-webkit-scrollbar-track{background:transparent}
   .app-shell{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
-  .sec-head{display:flex;align-items:baseline;gap:12px;border-bottom:2px solid var(--ink);padding-bottom:8px;margin-bottom:18px}
-  .sec-no{font-family:var(--mono);font-size:12px;color:var(--accent);font-weight:700}
-  .sec-head h2{font-family:var(--serif);font-size:19px;font-weight:700;margin:0;letter-spacing:-.01em}
-  .sec-head .hint{margin-left:auto;font-size:12.5px;color:var(--dim)}
+  .sec-head{display:flex;align-items:center;gap:12px;min-height:46px;border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:18px}
+  .sec-head .btn{height:32px;padding:0 14px}
+  .sec-no{font-family:var(--mono);font-size:12px;color:var(--dim);font-weight:700}
+  .sec-head h2{font-family:var(--serif);font-size:20px;font-weight:700;margin:0;letter-spacing:-.01em}
+  .sec-head .hint{margin-left:auto;display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--dim);flex:0 0 auto}
 
   label{display:block;font-size:12.5px;color:var(--ink2);margin-bottom:5px}
   /* 所有输入/下拉统一等高 38px、同一行高，避免高低不齐 */
@@ -178,7 +182,7 @@
   .kbd-table td{padding:7px 6px;border-bottom:1px solid var(--line)}
   .kbd-table td:first-child{font-family:var(--mono);white-space:nowrap;color:var(--ink2);width:130px}
   .settings-section{flex:1 1 auto;min-height:0;overflow-y:auto}
-  .set-block{border:1px solid var(--line);border-radius:4px;padding:16px 18px;background:var(--paper)}
+  .set-block{border:1px solid var(--line);border-radius:10px;padding:18px 20px;background:var(--paper2)}
   .set-block h3{margin:0 0 10px;font-family:var(--serif);font-size:16px}
   .bk-row{display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid var(--line);font-size:13px;flex-wrap:wrap}
   /* 审计日志：四列表格，对象列过长省略号 */
