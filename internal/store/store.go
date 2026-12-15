@@ -165,6 +165,11 @@ func (d *DB) SetMeta(key string, value []byte) error {
 	return err
 }
 
+func (d *DB) DeleteMeta(key string) error {
+	_, err := d.sql.Exec(`DELETE FROM meta WHERE key=?`, key)
+	return err
+}
+
 func (d *DB) Initialized() (bool, error) {
 	_, ok, err := d.GetMeta("salt")
 	return ok, err

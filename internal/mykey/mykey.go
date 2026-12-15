@@ -289,7 +289,7 @@ func (s *Service) ListSecretsAsFlat(useYou bool) ([]FlatItem, error) {
 			out[len(out)-1].Site = r.Group
 		}
 	}
-	sortFlat(out, "")
+	sortFlat(out, "", nil, nil)
 	return out, nil
 }
 

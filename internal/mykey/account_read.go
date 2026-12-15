@@ -1,6 +1,7 @@
 package mykey
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -47,8 +48,48 @@ func (f FlatItem) FullName() string {
 	return f.Name
 }
 
-func sortFlat(items []FlatItem, sortBy string) {
+func sortFlat(items []FlatItem, sortBy string, manual []string, siteOrder []string) {
+	// 站点排名：手动排序优先，未列出的站点按字母序接在后面
+	rank := map[string]int{}
+	if len(siteOrder) > 0 {
+		for i, s := range siteOrder {
+			rank[s] = i
+		}
+		missing := map[string]bool{}
+		for _, it := range items {
+			if _, ok := rank[it.Site]; !ok {
+				missing[it.Site] = true
+			}
+		}
+		keys := make([]string, 0, len(missing))
+		for k := range missing {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for i, k := range keys {
+			rank[k] = len(siteOrder) + i
+		}
+	}
 	switch sortBy {
+	case "manual":
+		pos := map[string]int{}
+		for i, n := range manual {
+			pos[n] = i
+		}
+		sort.SliceStable(items, func(i, j int) bool {
+			pi, oki := pos[items[i].FullName()]
+			pj, okj := pos[items[j].FullName()]
+			if oki && okj {
+				return pi < pj
+			}
+			if oki {
+				return true
+			}
+			if okj {
+				return false
+			}
+			return items[i].FullName() < items[j].FullName()
+		})
 	case "updated":
 		sort.SliceStable(items, func(i, j int) bool {
 			if items[i].Pinned != items[j].Pinned {
@@ -83,6 +124,9 @@ func sortFlat(items []FlatItem, sortBy string) {
 		sort.SliceStable(items, func(i, j int) bool {
 			if items[i].Pinned != items[j].Pinned {
 				return items[i].Pinned
+			}
+			if rank[items[i].Site] != rank[items[j].Site] {
+				return rank[items[i].Site] < rank[items[j].Site]
 			}
 			if items[i].Site != items[j].Site {
 				return items[i].Site < items[j].Site
@@ -136,8 +180,24 @@ func (s *Service) ListFlatItems(q, sortBy, group string, pinnedOnly bool, useYou
 			out = append(out, fi)
 		}
 	}
-	sortFlat(out, sortBy)
+	sortFlat(out, sortBy, manualOrder(s, sortBy), s.SiteOrder())
 	return out, nil
+}
+
+// manualOrder 取 meta 里持久化的手动顺序（仅 sortBy=manual 时读），full 名列表。
+func manualOrder(s *Service, sortBy string) []string {
+	if sortBy != "manual" {
+		return nil
+	}
+	b, ok, _ := s.DB.GetMeta("manual_order")
+	if !ok {
+		return nil
+	}
+	var out []string
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil
+	}
+	return out
 }
 
 // ListPageDocs 分页后的条目列表 + 站点计数（边栏树只跟随 q，不跟随站点筛选）。

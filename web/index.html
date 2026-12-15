@@ -85,6 +85,10 @@
   .tree-rename{margin-left:4px;color:var(--dim);display:flex;opacity:0;transition:opacity .12s;cursor:pointer;flex:0 0 auto}
   .tree-item:hover .tree-rename{opacity:1}
   .tree-rename:hover{color:var(--accent)}
+  /* 拖动排序：站点（侧栏）与条目（列表）共用 */
+  .tree-item[draggable="true"],.secret-row[draggable="true"]{cursor:grab}
+  .tree-item.drag-src,.secret-row.drag-src{opacity:.45}
+  .tree-item.drag-over,.secret-row.drag-over{outline:2px dashed var(--accent);outline-offset:-2px;opacity:1}
   .side-tree{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-gutter:stable}
   .side-tree::-webkit-scrollbar{width:6px}
   .side-tree::-webkit-scrollbar-thumb{background:var(--line2);border-radius:3px}
@@ -458,7 +462,7 @@
             <div class="side-tree tree-list">
               <button type="button" class="tree-item side-all" :class="{on: !groupFilter && !accountFilter}" @click="setGroup('','')"><span class="ico"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z"/></svg></span><span class="tn">全部</span><span class="tc" x-text="total"></span></button>
               <template x-for="t in visibleTree()" :key="t.path">
-                <button type="button" class="tree-item" :class="{on: isTreeOn(t), parent: t.hasChildren}" :style="'padding-left:'+(10+t.depth*18)+'px;--ico-h:'+hue(siteOf(t.path))" @click="onTreeClick(t)"><span class="caret" x-show="t.hasChildren" x-text="isExpanded(t.path) ? '▾' : '▸'"></span><span class="ico"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.7l1.2 1.6h5.1A1.5 1.5 0 0 1 14 6.1v6.4A1.5 1.5 0 0 1 12.5 14h-9A1.5 1.5 0 0 1 2 12.5z"/></svg></span><span class="tn" x-text="t.label"></span><span class="tc" x-text="t.count"></span><span class="tree-rename" x-show="t.depth===0" @click.stop="openRenameGroup(siteOf(t.path))" title="重命名分组"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M11.3 2.6a1.5 1.5 0 0 1 2.1 2.1L6.1 12 3 13l1-3.1z"/></svg></span></button>
+                <button type="button" class="tree-item" :class="{on: isTreeOn(t), parent: t.hasChildren, 'drag-src': dragSite===siteOf(t.path), 'drag-over': dragOverSite===siteOf(t.path) && dragSite && dragSite!==siteOf(t.path)}" :style="'padding-left:'+(10+t.depth*18)+'px;--ico-h:'+hue(siteOf(t.path))" @click="onTreeClick(t)" :draggable="t.depth===0" @dragstart="onSiteDragStart($event,t)" @dragover.prevent="onSiteDragOver($event,t)" @drop.prevent="onSiteDrop($event,t)" :data-site="siteOf(t.path)"><span class="caret" x-text="t.hasChildren ? (isExpanded(t.path) ? '▾' : '▸') : ''"></span><span class="ico"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.7l1.2 1.6h5.1A1.5 1.5 0 0 1 14 6.1v6.4A1.5 1.5 0 0 1 12.5 14h-9A1.5 1.5 0 0 1 2 12.5z"/></svg></span><span class="tn" x-text="t.label"></span><span class="tc" x-text="t.count"></span><span class="tree-rename" x-show="t.depth===0" @click.stop="openRenameGroup(siteOf(t.path))" title="重命名分组"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M11.3 2.6a1.5 1.5 0 0 1 2.1 2.1L6.1 12 3 13l1-3.1z"/></svg></span></button>
               </template>
             </div>
           </aside>
@@ -468,7 +472,7 @@
           <span class="flt-tag" x-show="groupFilter || accountFilter"><span x-text="accountFilter ? (groupFilter+'/'+accountFilter) : groupFilter"></span><button type="button" class="flt-x" @click="setGroup('','')" title="清除筛选">×</button></span>
           <label class="dim" style="display:inline-flex;align-items:center;gap:6px;margin:0">排序
             <select x-model="sortBy" @change="setSort()" style="width:auto;height:38px">
-              <option value="">名称（分组）</option><option value="name">名称</option><option value="updated">最近更新</option><option value="created">最近创建</option>
+              <option value="">名称（分组）</option><option value="manual">手动</option><option value="name">名称</option><option value="updated">最近更新</option><option value="created">最近创建</option>
             </select>
           </label>
           <button type="button" class="btn push" @click="refreshList()">刷新</button>
@@ -961,6 +965,54 @@
     cancel();
   }, true);
 })();
+/* ---- 条目拖拽排序（仅「手动」排序模式下允许；同分组内重排） ---- */
+(function(){
+  let dragFrom=null, dragOverRow=null;
+  function d(){ const m=document.querySelector('main[x-data]'); return m?Alpine.$data(m):null; }
+  function cleanup(){
+    if(dragOverRow){ dragOverRow.classList.remove('drag-over'); dragOverRow=null; }
+    if(dragFrom){ const r=document.querySelector('.secret-row[data-full="'+dragFrom+'"]'); if(r) r.classList.remove('drag-src'); }
+    dragFrom=null;
+  }
+  document.addEventListener('dragstart', function(e){
+    const row=e.target.closest('.secret-row'); if(!row) return;
+    const dd=d(); if(!dd || dd.sortBy!=='manual'){ e.preventDefault(); return; }
+    dragFrom=row.dataset.full; row.classList.add('drag-src');
+    if(e.dataTransfer){ e.dataTransfer.effectAllowed='move'; try{ e.dataTransfer.setData('text/plain',dragFrom); }catch(_){} }
+  }, true);
+  document.addEventListener('dragover', function(e){
+    if(!dragFrom) return;
+    const dd=d(); if(!dd || dd.sortBy!=='manual') return;
+    const row=e.target.closest('.secret-row'); if(!row) return;
+    e.preventDefault();
+    if(e.dataTransfer) e.dataTransfer.dropEffect='move';
+    if(dragOverRow && dragOverRow!==row) dragOverRow.classList.remove('drag-over');
+    dragOverRow=row; row.classList.add('drag-over');
+  }, true);
+  document.addEventListener('drop', async function(e){
+    const row=e.target.closest('.secret-row'); if(!row || !dragFrom) return;
+    const dd=d(); if(!dd || dd.sortBy!=='manual'){ cleanup(); return; }
+    e.preventDefault();
+    const wrap=row.closest('#secretList'); if(!wrap){ cleanup(); return; }
+    const fromRow=wrap.querySelector('.secret-row[data-full="'+dragFrom+'"]');
+    if(!fromRow || fromRow===row){ cleanup(); return; }
+    if(fromRow.dataset.site!==row.dataset.site){ dd.toast('拖动排序在同一分组内进行'); cleanup(); return; }
+    const rows=[...wrap.querySelectorAll('.secret-row')];
+    const idxFrom=rows.indexOf(fromRow), idxTo=rows.indexOf(row);
+    const arr=rows.map(r=>r.dataset.full);
+    arr.splice(idxFrom,1);
+    const ti=arr.indexOf(row.dataset.full);
+    arr.splice(ti+(idxFrom<idxTo?1:0),0,dragFrom);
+    const full=dragFrom; cleanup();
+    try{
+      const r=await fetch('/api/secrets/order',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order:arr})});
+      if(!r.ok){ const j=await r.json().catch(()=>({})); dd.toast(j.error||'排序保存失败', true); }
+      else dd.toast('已保存排序');
+    }catch(err){ dd.toast('网络错误：'+err.message, true); }
+    dd.refreshList();
+  }, true);
+  document.addEventListener('dragend', cleanup, true);
+})();
 </script>
 <script>
 function mykeyApp(){
@@ -969,6 +1021,7 @@ function mykeyApp(){
     password:'', query:'', showVal:false, editing:false, route:'store',
     page:1, perPage:50, total:0, loading:false, _searchTimer:null, _routeInit:false,
     sortBy:'', groupFilter:'', accountFilter:'', pinnedOnly:false, tree:[], treeOpen:false, expandedSet:{}, pinnedMap:{}, composing:false,
+    siteOrder:[], dragSite:'', dragOverSite:'',
         bk:{enabled:false, interval_hours:24, keep:10, include_root:true, dir:'', resolved_dir:'', last_auto_at:0, last_manual_at:0, next_auto_at:0, list:[], busy:false, err:'', loaded:false},
     drawer:{open:false,title:'',sub:'',group:'',kind:'',version:0,pinned:false,accountLabel:'',account:'',note:'',updated_at:0,value:''},
     rowMenu:{open:false, full:'', x:0, y:0, pinned:false},
@@ -1122,7 +1175,7 @@ function mykeyApp(){
       if(this.route!=='list') return;
       const params = new URLSearchParams({q:(this.query||'').trim(), group:this.groupFilter||'', account:this.accountFilter||'', pinned:this.pinnedOnly?'1':'', sort:this.sortBy||'', page:String(this.page), per_page:String(this.perPage)});
       this.loading = true;
-      const done = ()=>{ this.loading=false; this.syncPagerFromDom(); this.applySearchFilter(); this.markKbd(); };
+      const done = ()=>{ this.loading=false; this.syncPagerFromDom(); this.applySearchFilter(); this.syncRowDraggable(); this.markKbd(); };
       try{
         const p = htmx.ajax('GET', '/partials/secrets?'+params.toString(), {target:'#secretList', swap:'innerHTML'});
         if(p && p.then){ p.then(done).catch(done); } else { setTimeout(done, 300); }
@@ -1188,25 +1241,72 @@ function mykeyApp(){
       // 分组计数在片段里以 x-tree-json 形式带回；无则保持旧树
       const tj=document.getElementById('tree-meta');
       if(tj && tj.textContent){
-        try{ const counts=JSON.parse(tj.textContent); this.buildTree(counts); }catch(e){}
+        try{ const counts=JSON.parse(tj.textContent);
+          const to=document.getElementById('tree-order');
+          let ord=this.siteOrder;
+          if(to && to.textContent){ try{ const o=JSON.parse(to.textContent); if(Array.isArray(o)&&o.length) ord=o; }catch(e){} }
+          this.buildTree(counts, ord);
+        }catch(e){}
       }
       // pinned 全名集合（片段含 data-pin）在 sync 时记录，供抽屉/切换判断
       const pm={};
       document.querySelectorAll('.secret-row[data-full]').forEach(r=>{ pm[r.dataset.full]= r.querySelector('.chip-pin') ? true : (this.pinnedMap[r.dataset.full]||false); });
       this.pinnedMap=Object.assign({}, this.pinnedMap, pm);
     },
-    buildTree(counts){
+    buildTree(counts, order){
       // counts: {站点: {"": 直属条目数, "账号标签": n, ...}}——账号是站点下一级分组
-      const sites=Object.keys(counts||{}).sort();
+      const c=counts||{};
+      this._lastCounts=c;
+      const keys=Object.keys(c);
+      let sites;
+      if(order && order.length){
+        const inOrder=order.filter(s=>c[s]!==undefined);
+        const rest=keys.filter(s=>inOrder.indexOf(s)<0).sort();
+        sites=inOrder.concat(rest);
+        this.siteOrder=sites.slice();
+      } else {
+        sites=keys.sort();
+      }
       const list=[];
       sites.forEach(site=>{
-        const m=counts[site]||{};
+        const m=c[site]||{};
         const kids=Object.keys(m).filter(l=>l).sort();
         let sum=0; Object.keys(m).forEach(l=>{ sum+=(m[l]||0); });
         list.push({path:site, label:site||'未分组', depth:0, count:sum, hasChildren:kids.length>0});
         kids.forEach(l=>{ list.push({path:site+'/'+l, label:l, depth:1, count:m[l]||0, hasChildren:false}); });
       });
       this.tree=list;
+    },
+    onSiteDragStart(ev, t){
+      this.dragSite=siteOf(t.path);
+      if(ev.dataTransfer){ ev.dataTransfer.effectAllowed='move'; try{ ev.dataTransfer.setData('text/plain', this.dragSite); }catch(e){} }
+    },
+    onSiteDragOver(ev, t){
+      this.dragOverSite=siteOf(t.path);
+    },
+    onSiteDrop(ev, t){
+      const from=this.dragSite, to=siteOf(t.path);
+      this.dragSite=''; this.dragOverSite='';
+      if(!from || from===to) return;
+      this.moveSite(from,to);
+    },
+    async moveSite(from,to){
+      const base=(this.siteOrder&&this.siteOrder.length)?this.siteOrder:(this.tree.filter(x=>x.depth===0).map(x=>x.path));
+      const order=base.slice();
+      const fi=order.indexOf(from);
+      if(fi<0){ this.toast('找不到分组 '+from); return; }
+      const oTo=order.indexOf(to);
+      order.splice(fi,1);
+      let ti=order.indexOf(to);
+      if(fi < oTo) ti += 1; // 下移：放到目标之后；上移：放到目标之前
+      order.splice(ti,0,from);
+      this.siteOrder=order.slice();
+      if(this._lastCounts) this.buildTree(this._lastCounts, order);
+      try{
+        const r=await fetch('/api/sites/order',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order})});
+        if(!r.ok){ const d=await r.json().catch(()=>({})); this.toast(d.error||'分组排序保存失败'); }
+        else { this.toast('分组顺序已保存'); this.refreshList(); }
+      }catch(e){ this.toast('网络错误：'+e.message); }
     },
     isExpanded(path){
       // 书签风：顶层默认展开，深层记住手动开关（expandedSet）
@@ -1261,6 +1361,12 @@ function mykeyApp(){
       this.page=1; this.loadPage(); this.replaceHash();
     },
     setSort(){ this.page=1; this.loadPage(); this.replaceHash(); },
+    syncRowDraggable(){
+      // 仅「手动」排序下允许行拖拽（HTML5 DnD 要求源元素可拖动）
+      const wrap=document.getElementById('secretList'); if(!wrap) return;
+      const manual = this.sortBy==='manual';
+      wrap.querySelectorAll('.secret-row').forEach(r=>{ r.draggable = manual; });
+    },
     get hasNext(){ return this.page*this.perPage < this.total; },
     lastPage(){ const n = Math.max(1, Math.ceil(this.total/Math.max(1,this.perPage))); return n; },
     pagerText(){

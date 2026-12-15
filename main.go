@@ -807,6 +807,7 @@ func cmdWeb(args []string) {
 			}
 			fmt.Fprintf(w, `<template id="pg-meta" data-total="%d" data-page="%d" data-per-page="%d"></template>`, total, page, perPage)
 			fmt.Fprintf(w, `<div id="tree-meta" hidden>%s</div>`, groupCountsJSON(counts))
+			fmt.Fprintf(w, `<div id="tree-order" hidden>%s</div>`, html.EscapeString(treeOrderJSON(svc.SiteOrder())))
 			return
 		}
 	// 表头行：与数据行共用同一网格列，吸顶并逐列对齐
@@ -900,6 +901,7 @@ func cmdWeb(args []string) {
 		// 追加式分页的终页标记交给前端；这里同时输出总数供 header 以外读取
 		fmt.Fprintf(w, `<template id="pg-meta" data-total="%d" data-page="%d" data-per-page="%d"></template>`, total, page, perPage)
 		fmt.Fprintf(w, `<div id="tree-meta" hidden>%s</div>`, groupCountsJSON(counts))
+		fmt.Fprintf(w, `<div id="tree-order" hidden>%s</div>`, html.EscapeString(treeOrderJSON(svc.SiteOrder())))
 	})
 
 	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
@@ -1035,6 +1037,52 @@ func cmdWeb(args []string) {
 			return
 		}
 		if err := svc.RenameSite("you(web)", req.Old, req.New); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true})
+	})
+	// 条目手动排序：order 为当前视图 full 名顺序
+	mux.HandleFunc("/api/secrets/order", func(w http.ResponseWriter, r *http.Request) {
+		if !svc.Unlocked() {
+			writeErr(w, 401, "未解锁")
+			return
+		}
+		if r.Method != "POST" {
+			writeErr(w, 405, "method not allowed")
+			return
+		}
+		var req struct {
+			Order []string `json:"order"`
+		}
+		if err := decodeJSON(r, &req); err != nil || req.Order == nil {
+			writeErr(w, 400, "order 不能为空")
+			return
+		}
+		if err := svc.SetManualOrder("you(web)", req.Order); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true})
+	})
+	// 站点（分组）手动排序
+	mux.HandleFunc("/api/sites/order", func(w http.ResponseWriter, r *http.Request) {
+		if !svc.Unlocked() {
+			writeErr(w, 401, "未解锁")
+			return
+		}
+		if r.Method != "POST" {
+			writeErr(w, 405, "method not allowed")
+			return
+		}
+		var req struct {
+			Order []string `json:"order"`
+		}
+		if err := decodeJSON(r, &req); err != nil || req.Order == nil {
+			writeErr(w, 400, "order 不能为空")
+			return
+		}
+		if err := svc.SetSiteOrder("you(web)", req.Order); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
@@ -1335,6 +1383,18 @@ func groupCountsJSON(counts map[string]map[string]int) string {
 	b, err := json.Marshal(counts)
 	if err != nil {
 		return "{}"
+	}
+	return string(b)
+}
+
+// treeOrderJSON 输出站点手动排序（前端据此排序侧栏；空则回退字母序）
+func treeOrderJSON(order []string) string {
+	if len(order) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(order)
+	if err != nil {
+		return "[]"
 	}
 	return string(b)
 }

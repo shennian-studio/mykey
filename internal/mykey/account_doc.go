@@ -330,7 +330,50 @@ func (s *Service) RenameSite(actor, oldSite, newSite string) error {
 	return nil
 }
 
-// SetDocItemNote 只改备注：值、类型、名字都不动，也不重新加密密钥内容。
+// SetManualOrder 保存条目手动排序（全局 full 名顺序，meta manual_order），审计 reorder。
+// 传空数组 = 清除手动排序，回到默认排序。
+func (s *Service) SetManualOrder(actor string, names []string) error {
+	if !s.Unlocked() {
+		return errors.New("未解锁")
+	}
+	if len(names) == 0 {
+		return s.DB.DeleteMeta("manual_order")
+	}
+	b, _ := json.Marshal(names)
+	if err := s.DB.SetMeta("manual_order", b); err != nil {
+		return err
+	}
+	return s.DB.Audit(actor, "reorder", fmt.Sprintf("%d 条", len(names)), crypto.NowUnix())
+}
+
+// SetSiteOrder 保存站点（分组）手动排序（meta site_order），审计 reorder-sites。
+// 传空数组 = 清除，回到字母序。
+func (s *Service) SetSiteOrder(actor string, sites []string) error {
+	if !s.Unlocked() {
+		return errors.New("未解锁")
+	}
+	if len(sites) == 0 {
+		return s.DB.DeleteMeta("site_order")
+	}
+	b, _ := json.Marshal(sites)
+	if err := s.DB.SetMeta("site_order", b); err != nil {
+		return err
+	}
+	return s.DB.Audit(actor, "reorder-sites", strings.Join(sites, ", "), crypto.NowUnix())
+}
+
+// SiteOrder 读站点手动排序；无则返回 nil（前端回退字母序）。
+func (s *Service) SiteOrder() []string {
+	b, ok, _ := s.DB.GetMeta("site_order")
+	if !ok {
+		return nil
+	}
+	var out []string
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil
+	}
+	return out
+}
 // note 为空串即清空备注。
 func (s *Service) SetDocItemNote(actor, fullName, note string) error {
 	if !s.Unlocked() {
