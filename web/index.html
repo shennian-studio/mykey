@@ -1024,7 +1024,8 @@ function mykeyApp(){
       const out=[];
       const stack=[]; // 已展开的祖先链
       for(const t of this.tree){
-        while(stack.length && t.depth<stack[stack.length-1].depth) stack.pop();
+        // 同级或更浅的节点要把栈里同层/更深的父节点弹掉，只留严格更浅的祖先
+        while(stack.length && t.depth<=stack[stack.length-1].depth) stack.pop();
         const parentOpen = stack.every(a=>this.isExpanded(a.path));
         if(parentOpen) out.push(t);
         if(t.hasChildren) stack.push(t);
