@@ -76,8 +76,11 @@
   .side-search .search-clear{right:8px}
   .ico{width:15px;height:15px;flex:0 0 auto;color:var(--dim);display:flex}
   .ico svg{width:15px;height:15px}
-  .tree-item:hover .ico,.tree-item.on .ico{color:var(--accent)}
-  .tree-item.on .ico svg{fill:var(--accent);fill-opacity:.15}
+  .tree-item .ico{color:hsl(var(--ico-h,212) 55% 38%)}
+  :root:not([data-theme="light"]) .tree-item .ico{color:hsl(var(--ico-h,212) 60% 62%)}
+  .tree-item:hover .ico,.tree-item.on .ico{color:hsl(var(--ico-h,212) 65% 72%)}
+  .tree-item.on .ico svg{fill:hsl(var(--ico-h,212) 65% 72%);fill-opacity:.18}
+  .side-all .ico,.side-all .ico svg{color:var(--accent)}
   .side-tree{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-gutter:stable}
   .side-tree::-webkit-scrollbar{width:6px}
   .side-tree::-webkit-scrollbar-thumb{background:var(--line2);border-radius:3px}
@@ -153,8 +156,10 @@
   .secret-row.kbd{box-shadow:0 0 0 2px var(--accent)}
   .secret-row.inline-editing{box-shadow:0 0 0 2px var(--accent);background:var(--paper3)}
   /* 行首站点徽标：圆角小方片，favicons 感 */
-  .secret-ico{width:24px;height:24px;border-radius:7px;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.22);border:1px solid var(--line2);color:var(--dim);font:11px var(--mono);flex:0 0 auto;text-transform:uppercase}
-  .secret-row:hover .secret-ico{border-color:var(--accent);color:var(--accent)}
+  /* 行首站点徽标（favicons 感）：按站点名哈希定色相，同站点永远同色 */
+  .secret-ico{width:26px;height:26px;border-radius:8px;display:flex;align-items:center;justify-content:center;background:hsl(var(--ico-h,212) 55% 40% / .13);border:1px solid hsl(var(--ico-h,212) 55% 40% / .3);color:hsl(var(--ico-h,212) 60% 32%);font:600 11px var(--mono);flex:0 0 auto;text-transform:uppercase}
+  :root:not([data-theme="light"]) .secret-ico{background:hsl(var(--ico-h,212) 62% 62% / .16);border-color:hsl(var(--ico-h,212) 62% 62% / .34);color:hsl(var(--ico-h,212) 65% 72%)}
+  .secret-row:hover .secret-ico{border-color:hsl(var(--ico-h,212) 62% 50% / .85);box-shadow:0 0 0 2px hsl(var(--ico-h,212) 62% 50% / .2)}
   .inline-edit-input{width:100%;min-width:0;font:13.5px var(--mono);padding:5px 8px;border:1px solid var(--accent);border-radius:3px;background:var(--paper);color:var(--ink);box-shadow:0 0 0 1px var(--accent)}
   .inline-edit-input:focus{outline:none}
   .inline-edit-acts .btn{height:30px;padding:0 12px;font-size:12.5px}
@@ -449,7 +454,7 @@
             <div class="side-tree tree-list">
               <button type="button" class="tree-item side-all" :class="{on: !groupFilter && !accountFilter}" @click="setGroup('','')"><span class="ico"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z"/></svg></span><span class="tn">全部</span><span class="tc" x-text="total"></span></button>
               <template x-for="t in visibleTree()" :key="t.path">
-                <button type="button" class="tree-item" :class="{on: isTreeOn(t), parent: t.hasChildren}" :style="'padding-left:'+(10+t.depth*18)+'px'" @click="onTreeClick(t)"><span class="caret" x-show="t.hasChildren" x-text="isExpanded(t.path) ? '▾' : '▸'"></span><span class="ico"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.7l1.2 1.6h5.1A1.5 1.5 0 0 1 14 6.1v6.4A1.5 1.5 0 0 1 12.5 14h-9A1.5 1.5 0 0 1 2 12.5z"/></svg></span><span class="tn" x-text="t.label"></span><span class="tc" x-text="t.count"></span></button>
+                <button type="button" class="tree-item" :class="{on: isTreeOn(t), parent: t.hasChildren}" :style="'padding-left:'+(10+t.depth*18)+'px;--ico-h:'+hue(siteOf(t.path))" @click="onTreeClick(t)"><span class="caret" x-show="t.hasChildren" x-text="isExpanded(t.path) ? '▾' : '▸'"></span><span class="ico"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.7l1.2 1.6h5.1A1.5 1.5 0 0 1 14 6.1v6.4A1.5 1.5 0 0 1 12.5 14h-9A1.5 1.5 0 0 1 2 12.5z"/></svg></span><span class="tn" x-text="t.label"></span><span class="tc" x-text="t.count"></span></button>
               </template>
             </div>
           </aside>
@@ -1640,6 +1645,9 @@ function mykeyApp(){
       }
     },
     fmtTime(ts){ if(!ts) return '-'; return new Date(ts*1000).toLocaleString('zh-CN',{hour12:false}); },
+    // 站点名 → 稳定色相（与后端 hueFor 同一哈希思路，同站点永远同色）
+    hue(s){ let h=2166136261; for(let i=0;i<s.length;i++){ h=(h^s.charCodeAt(i))*16777619; } return ((h>>>0)%360); },
+    siteOf(path){ return String(path||'').split('/')[0]; },
     isDark(){
       const t=document.documentElement.dataset.theme;
       if(t==='dark') return true;

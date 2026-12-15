@@ -40,6 +40,15 @@ func defaultPaths() (dbPath, rootPath string) {
 	return db, rk
 }
 
+// hueFor 按站点名做 FNV-1a 哈希，返回 0-359 的稳定色相（同一站点永远同色）
+func hueFor(s string) int {
+	var h uint32 = 2166136261
+	for i := 0; i < len(s); i++ {
+		h = (h ^ uint32(s[i])) * 16777619
+	}
+	return int(h % 360)
+}
+
 func main() {
 	args := os.Args[1:]
 	if len(args) == 0 {
@@ -853,7 +862,7 @@ func cmdWeb(args []string) {
 			if siteKey != "" {
 				ico = strings.ToUpper(string([]rune(siteKey)[0]))
 			}
-			icoCell := `<div class="secret-ico" title="` + html.EscapeString(siteKey) + `">` + html.EscapeString(ico) + `</div>`
+			icoCell := `<div class="secret-ico" style="--ico-h:` + strconv.Itoa(hueFor(siteKey)) + `" title="` + html.EscapeString(siteKey) + `">` + html.EscapeString(ico) + `</div>`
 			fmt.Fprintf(w, `<div class="secret-row" data-full="%s" data-search="%s" data-ver="%d" data-site="%s" data-acct="%s" data-account="%s" data-kind="%s" tabindex="0">
 				%s
 				<div class="secret-main" title="%s">
