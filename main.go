@@ -801,7 +801,7 @@ func cmdWeb(args []string) {
 			return
 		}
 	// 表头行：与数据行共用同一网格列，吸顶并逐列对齐
-		_, _ = w.Write([]byte(`<div class="list-head"><span>条目</span><span>类型</span><span>更新时间</span><span>备注</span><span>操作</span></div>`))
+		_, _ = w.Write([]byte(`<div class="list-head"><span></span><span>条目</span><span>类型</span><span>更新时间</span><span>备注</span><span>操作</span></div>`))
 		siteTotal := func(site string) int {
 			n := 0
 			for _, c := range counts[site] {
@@ -848,7 +848,14 @@ func cmdWeb(args []string) {
 			if accountF == "" && s.AccountLabel != "" {
 				acctTag = `<span class="tag-acct" title="账号标签">` + html.EscapeString(s.AccountLabel) + `</span>`
 			}
+			// 行首站点徽标（favicons 感）：站点名首字母，圆角小方片
+			ico := ""
+			if siteKey != "" {
+				ico = strings.ToUpper(string([]rune(siteKey)[0]))
+			}
+			icoCell := `<div class="secret-ico" title="` + html.EscapeString(siteKey) + `">` + html.EscapeString(ico) + `</div>`
 			fmt.Fprintf(w, `<div class="secret-row" data-full="%s" data-search="%s" data-ver="%d" data-site="%s" data-acct="%s" data-account="%s" data-kind="%s" tabindex="0">
+				%s
 				<div class="secret-main" title="%s">
 					<span class="secret-name">%s</span>
 					%s
@@ -870,6 +877,7 @@ func cmdWeb(args []string) {
 				html.EscapeString(s.AccountLabel),
 				html.EscapeString(s.AccountDisplay()),
 				html.EscapeString(s.Kind),
+				icoCell,
 				html.EscapeString(s.Name),
 				html.EscapeString(s.Name),
 				pinMark,
