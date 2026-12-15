@@ -279,6 +279,57 @@ func (s *Service) RenameDocItem(actor, fullName, newName string) error {
 	return s.saveAccountDocAction(actor, acct, doc, "rename", fullName)
 }
 
+// RenameSite 重命名整个站点（分组）：该站点下所有账号文档的 Site 一并改，
+// 值/类型/备注不动。newSite 已存在则拒绝（不静默合并）。审计记 rename-site。
+func (s *Service) RenameSite(actor, oldSite, newSite string) error {
+	if !s.Unlocked() {
+		return errors.New("未解锁")
+	}
+	oldSite = strings.TrimSpace(oldSite)
+	newSite = strings.TrimSpace(newSite)
+	if newSite == "" {
+		return errors.New("新站点名不能为空")
+	}
+	if strings.ContainsAny(newSite, "/ \t") {
+		return errors.New("站点名需为单个单词，不能含空格或斜杠")
+	}
+	if oldSite == newSite {
+		return nil
+	}
+	accts, err := s.DB.ListAccounts()
+	if err != nil {
+		return err
+	}
+	var mine []*store.Account
+	var hasTarget bool
+	for i := range accts {
+		if accts[i].Site == oldSite {
+			mine = append(mine, &accts[i])
+		}
+		if accts[i].Site == newSite {
+			hasTarget = true
+		}
+	}
+	if len(mine) == 0 {
+		return fmt.Errorf("站点不存在：%s", oldSite)
+	}
+	if hasTarget {
+		return fmt.Errorf("目标站点已存在：%s（不合并，先删除或改别的名字）", newSite)
+	}
+	for _, acct := range mine {
+		doc, err := s.loadAccountDoc(acct, true)
+		if err != nil {
+			return err
+		}
+		doc.Site = newSite
+		acct.Site = newSite
+		if err := s.saveAccountDocAction(actor, acct, doc, "rename-site", oldSite+"/"+newSite); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // SetDocItemNote 只改备注：值、类型、名字都不动，也不重新加密密钥内容。
 // note 为空串即清空备注。
 func (s *Service) SetDocItemNote(actor, fullName, note string) error {

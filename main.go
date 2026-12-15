@@ -1016,6 +1016,30 @@ func cmdWeb(args []string) {
 		}
 		writeJSON(w, map[string]any{"ok": true})
 	})
+	// 站点（分组）整体改名：old -> new，该站点所有账号一并改
+	mux.HandleFunc("/api/sites/rename", func(w http.ResponseWriter, r *http.Request) {
+		if !svc.Unlocked() {
+			writeErr(w, 401, "未解锁")
+			return
+		}
+		if r.Method != "POST" {
+			writeErr(w, 405, "method not allowed")
+			return
+		}
+		var req struct {
+			Old string `json:"old"`
+			New string `json:"new"`
+		}
+		if err := decodeJSON(r, &req); err != nil || req.Old == "" || req.New == "" {
+			writeErr(w, 400, "old/new 不能为空")
+			return
+		}
+		if err := svc.RenameSite("you(web)", req.Old, req.New); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true})
+	})
 	// 行内编辑：只改备注，值不动
 	mux.HandleFunc("/api/secrets/note", func(w http.ResponseWriter, r *http.Request) {
 		if !svc.Unlocked() {
