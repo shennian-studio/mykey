@@ -224,9 +224,10 @@
   .spacer{flex:1}
 
   /* Toast：左下角素面条，1px 边 + accent 左线 */
-  .toast-wrap{position:fixed;left:20px;bottom:20px;z-index:80;display:flex;flex-direction:column;gap:8px}
+  /* 提示浮层：顶部居中，避开列表行与底部分页按钮；不拦截点击 */
+  .toast-wrap{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:80;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
   .toast{background:var(--ink);color:var(--paper);border-left:3px solid var(--accent);border-radius:2px;
-    padding:10px 14px;font-size:13.5px;max-width:360px}
+    padding:10px 14px;font-size:13.5px;max-width:min(480px,90vw);box-shadow:0 6px 18px rgba(0,0,0,.2)}
   .toast.bad{border-left-color:var(--bad)}
 
   /* 分页三列等宽：左翻页 | 中页码信息真居中 | 右每页；等高 32px，两端贴齐容器边缘 */
