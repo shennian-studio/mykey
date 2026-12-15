@@ -74,7 +74,7 @@
   .side-title{font-family:var(--mono);font-size:11.5px;color:var(--dim);letter-spacing:.08em;text-transform:uppercase;padding:2px 10px 8px}
   /* 侧栏搜索框（Edge：搜索在左上角） */
   .side-search{position:relative;margin-bottom:10px}
-  .side-search input{border-radius:8px;background:var(--paper2);padding-left:32px}
+  .side-search input{border-radius:8px;background:var(--paper2);padding-left:32px;height:34px}
   .side-search-ico{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--dim);display:flex;pointer-events:none}
   .side-search .search-clear{right:8px}
   .ico{width:15px;height:15px;flex:0 0 auto;color:var(--dim);display:flex}
@@ -121,7 +121,7 @@
   #secretList::-webkit-scrollbar-track{background:transparent}
   .app-shell{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
   .sec-head{display:flex;align-items:center;gap:12px;min-height:46px;border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:18px}
-  .sec-head .btn{height:32px;padding:0 14px}
+  .sec-head .btn{height:34px}
   .sec-no{font-family:var(--mono);font-size:12px;color:var(--dim);font-weight:700}
   .sec-head h2{font-family:var(--serif);font-size:20px;font-weight:700;margin:0;letter-spacing:-.01em}
   .sec-head .hint{margin-left:auto;display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--dim);flex:0 0 auto}
@@ -140,17 +140,19 @@
 
   .row{display:flex;gap:14px;flex-wrap:wrap}.row>*{flex:1;min-width:140px}.row .narrow{flex:0 0 auto}
 
-  .btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;height:38px;background:transparent;border:1px solid var(--line2);border-radius:6px;color:var(--ink);
-    padding:0 16px;font:13.5px var(--sans);line-height:1;cursor:pointer;transition:border-color .12s,background .12s;white-space:nowrap}
+  .btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;height:34px;background:transparent;border:1px solid var(--line2);border-radius:6px;color:var(--ink);
+    padding:0 14px;font:13px var(--sans);line-height:1;cursor:pointer;transition:border-color .12s,background .12s;white-space:nowrap}
   .btn:hover{border-color:var(--dim);background:var(--paper2)}
   .btn:disabled{opacity:.45;cursor:not-allowed}
   .btn:disabled:hover{border-color:var(--line2)}
   .btn-primary{background:var(--accent2);border-color:var(--accent2);color:#fff;font-weight:600}
   .btn-primary:hover{background:var(--accent2);border-color:var(--accent2);filter:brightness(1.1)}
-  .btn-text{border:none;padding:4px 6px;color:var(--accent);font-size:13px}
-  .btn-text:hover{text-decoration:underline;border:none;background:none}
+  .btn-text{appearance:none;display:inline-flex;align-items:center;justify-content:center;height:34px;border:none;padding:0 10px;color:var(--accent);font:13px var(--sans);line-height:1;cursor:pointer;white-space:nowrap;border-radius:6px}
+  .btn-text:hover{background:var(--paper2);border:none;color:var(--accent)}
   .btn-text.danger{color:var(--bad)}
+  .btn-text.danger:hover{color:var(--bad);background:var(--paper2)}
   .btn-text.dimbtn{color:var(--ink2)}
+  .btn-text.dimbtn:hover{color:var(--ink)}
 
   /* 列表：账本行，不套卡片。分组头是细分割 + 计数，行间发丝线。
      行布局：左侧名称+徽标 | 右侧（日期/备注 与 操作按钮同一行右对齐），不再错位到第二行 */
@@ -179,7 +181,7 @@
   .secret-row:hover .secret-ico{border-color:hsl(var(--ico-h,212) 62% 50% / .85);box-shadow:0 0 0 2px hsl(var(--ico-h,212) 62% 50% / .2)}
   .inline-edit-input{width:100%;min-width:0;font:13.5px var(--mono);padding:5px 8px;border:1px solid var(--accent);border-radius:3px;background:var(--paper);color:var(--ink);box-shadow:0 0 0 1px var(--accent)}
   .inline-edit-input:focus{outline:none}
-  .inline-edit-acts .btn{height:30px;padding:0 12px;font-size:12.5px}
+  .inline-edit-acts .btn{height:28px;padding:0 12px;font-size:12.5px}
   .chip-pin{color:var(--accent);border-color:var(--accent)}
   /* 分组树：按 / 层级逐级缩进，子级计数汇总 */
   .tree-head{display:flex;align-items:center;gap:8px;margin:2px 0 8px}
@@ -234,7 +236,7 @@
   .filepick-btn{flex:0 0 auto}
   .filepick-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:13px var(--mono);color:var(--ink2)}
   .filepick-name.empty{color:var(--dim);font-family:var(--sans)}
-  .filepick-clear{flex:0 0 auto;height:38px;padding:0 10px}
+  .filepick-clear{flex:0 0 auto;height:34px;padding:0 10px}
   .filepick:focus-within .filepick-btn{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
   .secret-main{display:flex;align-items:center;gap:8px;min-width:0}
   .secret-name{font-family:var(--mono);font-weight:600;font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
@@ -246,9 +248,9 @@
   .chip-ver:hover{color:var(--accent)}
   .secret-note{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;color:var(--dim);font-size:12.5px}
   .secret-actions{display:flex;align-items:center;justify-content:flex-end;gap:4px}
-  .hist-link{appearance:none;background:transparent;border:none;color:var(--ink2);cursor:pointer;font:12.5px var(--sans);padding:4px 2px;white-space:nowrap}
-  .hist-link:hover{color:var(--accent);text-decoration:underline}
-  .row-menu-btn{appearance:none;width:32px;height:32px;border-radius:50%;border:1px solid transparent;background:transparent;color:var(--ink2);cursor:pointer;font-size:17px;line-height:1;padding:0}
+  .hist-link{appearance:none;display:inline-flex;align-items:center;justify-content:center;height:28px;background:transparent;border:none;border-radius:6px;color:var(--ink2);cursor:pointer;font:12.5px var(--sans);padding:0 10px;white-space:nowrap}
+  .hist-link:hover{color:var(--accent);background:var(--paper2)}
+  .row-menu-btn{appearance:none;width:28px;height:28px;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--ink2);cursor:pointer;font-size:16px;line-height:1;padding:0}
   .row:hover .row-menu-btn{border-color:var(--line2)}
   .row-menu-btn:hover,.row-menu-btn.open{border-color:var(--accent);color:var(--accent)}
   /* 行操作弹出面板：fixed 定位到按钮下方，不参与行布局 */
@@ -289,14 +291,14 @@
   .pager .pg-right{justify-self:end}
   .pager .pg-mid{text-align:center;min-width:0}
   .pager .info{font-family:var(--mono);font-size:12px;color:var(--dim);white-space:nowrap}
-  .pager .btn{height:32px;padding:0 12px}
+  .pager .btn{height:34px}
   .pager .btn:disabled{opacity:.45}
-  .pager select{width:auto;height:32px;padding:0 8px;font-size:13px}
+  .pager select{width:auto;height:34px;padding:0 8px;font-size:13px}
   .pager label{display:inline-flex;align-items:center;gap:6px;margin:0;font-size:12.5px}
   .htmx-indicator{opacity:0;transition:opacity .15s}
   .htmx-request .htmx-indicator{opacity:1}
   .searchbox{flex:1;min-width:220px;max-width:520px}
-  .searchbox input{border-radius:8px;background:var(--paper2)}
+  .searchbox input{border-radius:8px;background:var(--paper2);height:34px}
   .searchbox input{padding-right:34px}
   .search-clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:24px;height:24px;border-radius:50%;border:1px solid var(--line2);background:var(--paper);color:var(--ink2);cursor:pointer;font-size:15px;line-height:1;padding:0}
   .search-clear:hover{border-color:var(--accent);color:var(--accent)}
@@ -305,12 +307,13 @@
   .flt-tag{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:12px;color:var(--accent);border:1px solid var(--accent);border-radius:2px;padding:3px 4px 3px 8px}
   .flt-x{appearance:none;border:none;background:transparent;color:var(--accent);cursor:pointer;font-size:14px;line-height:1;padding:0 2px}
   .jump-wrap{display:inline-flex;align-items:center;gap:5px;margin-left:14px;vertical-align:middle}
-  .jump-input{width:58px;height:32px;text-align:center;padding:0 4px}
+  .jump-input{width:58px;height:34px;text-align:center;padding:0 4px}
   /* 工具栏：搜索左、刷新紧随其后（不再推到右边缘拉出空洞），状态文靠右 */
   .toolbar{display:flex;gap:10px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
+  .toolbar select{width:auto;height:34px;padding:0 10px;font-size:13px}
   .toolbar .push{margin-left:0}
   .toolbar .htmx-indicator{margin-left:auto}
-  .toolbar .btn{height:38px}
+  .toolbar .btn{height:34px}
 
 
   /* ===== 移动端适配 ===== */
@@ -331,15 +334,15 @@
     .list-layout{grid-template-columns:1fr !important;gap:10px}
     .side-panel{border-right:none;padding-right:0;max-height:none;overflow:visible}
       .side-search{flex:0 0 auto;width:100%;margin-bottom:8px}
-      .side-search input{height:42px}
+      .side-search input{height:36px}
       .side-tree{display:flex;flex-wrap:wrap;gap:6px;max-height:132px;overflow-y:auto;padding-bottom:2px}
     .tree-item{width:auto;border:1px solid var(--line2);border-radius:999px;padding:7px 12px !important;min-height:36px}
     .tree-item .tc{margin-left:2px}
     .side-all{border-bottom:1px solid var(--line2)}
     /* 工具栏：搜索已移到侧栏，这里只留收藏/排序/刷新，紧凑排列 */
     .toolbar{gap:8px}
-    .toolbar select{height:42px}
-    .toolbar .btn{height:42px}
+    .toolbar select{height:36px}
+    .toolbar .btn{height:36px}
     /* 秘密行：上下两层，操作在右上固定位；表头在手机上隐藏 */
     .list-section{--list-cols:24px minmax(0,1fr) 84px 40px}
     .list-head{display:none}
@@ -351,14 +354,14 @@
     .secret-actions{grid-column:4;grid-row:1}
     .secret-date{grid-column:1 / 3;grid-row:2}
     .secret-note-cell{grid-column:3 / -1;grid-row:2}
-    .row-menu-btn{width:40px;height:40px;font-size:19px}
-    .hist-link{padding:8px 6px;font-size:13px}
+    .row-menu-btn{width:36px;height:36px;font-size:18px}
+    .hist-link{padding:0 8px;font-size:13px}
     /* 分页：上下两行居中，不再三列挤 */
     .pager{display:flex;flex-direction:column;align-items:center;gap:8px}
     .pager .pg-mid{order:-1}
-    .pager .btn{height:40px;padding:0 14px}
-    .pager select{height:40px}
-    .jump-input{height:40px}
+    .pager .btn{height:36px;padding:0 14px}
+    .pager select{height:36px}
+    .jump-input{height:36px}
     /* 表单与弹窗在小屏满宽 */
     .row>*{min-width:0;flex-basis:100%}
     .row .narrow{flex:0 0 auto}
@@ -367,7 +370,7 @@
     .drawer{width:100vw}
     .sec-head h2{font-size:17px}
     /* 抽屉操作按钮加大触控区 */
-    .drawer .acts .btn{height:44px}
+    .drawer .acts .btn{height:36px}
     .row-menu button{padding:11px 12px}
   }
   /* 超小屏（≤400）：再收紧字号与间距 */
@@ -480,7 +483,7 @@
           <button type="button" class="btn fav-toggle" :class="{on: pinnedOnly}" @click="toggleFavFilter()" :title="pinnedOnly ? '取消仅看收藏' : '仅显示收藏'">⭐</button>
           <span class="flt-tag" x-show="groupFilter || accountFilter"><span x-text="accountFilter ? (groupFilter+'/'+accountFilter) : groupFilter"></span><button type="button" class="flt-x" @click="setGroup('','')" title="清除筛选">×</button></span>
           <label class="dim" style="display:inline-flex;align-items:center;gap:6px;margin:0">排序
-            <select x-model="sortBy" @change="setSort()" style="width:auto;height:38px">
+            <select x-model="sortBy" @change="setSort()" style="width:auto;height:34px">
               <option value="">名称（分组）</option><option value="manual">手动</option><option value="name">名称</option><option value="updated">最近更新</option><option value="created">最近创建</option>
             </select>
           </label>
