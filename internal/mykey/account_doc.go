@@ -277,6 +277,23 @@ func (s *Service) RenameDocItem(actor, fullName, newName string) error {
 	return s.saveAccountDocAction(actor, acct, doc, "rename")
 }
 
+// SetDocItemNote 只改备注：值、类型、名字都不动，也不重新加密密钥内容。
+// note 为空串即清空备注。
+func (s *Service) SetDocItemNote(actor, fullName, note string) error {
+	if !s.Unlocked() {
+		return errors.New("未解锁")
+	}
+	doc, item, acct, err := s.findItem(fullName, true)
+	if err != nil {
+		return err
+	}
+	if item.Note == note {
+		return nil
+	}
+	item.Note = note
+	return s.saveAccountDocAction(actor, acct, doc, "note")
+}
+
 // GetAccountItemValue 取一条值（useYou=true 主密码路径；false 服务路径）。
 // fullName 为“站点/条目”（账号标签为空）或“站点/账号标签/条目”。
 func (s *Service) GetAccountItemValue(fullName string, useYou bool) (string, error) {
