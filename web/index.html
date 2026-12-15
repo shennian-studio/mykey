@@ -195,8 +195,9 @@
   .set-block h3{margin:0 0 10px;font-family:var(--serif);font-size:16px}
   .bk-row{display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid var(--line);font-size:13px;flex-wrap:wrap}
   /* 审计日志：四列表格，对象列过长省略号 */
-  .audit-table{border:1px solid var(--line);border-radius:4px;overflow:hidden}
-  .audit-h,.audit-row{display:grid;grid-template-columns:128px 128px 88px minmax(0,1fr);gap:10px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--line)}
+  .audit-table{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .audit-h,.audit-row{display:grid;grid-template-columns:150px 124px 92px minmax(0,1fr);gap:10px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--line)}
+  .audit-h,.audit-row{white-space:nowrap}
   .audit-h{background:var(--paper2);color:var(--dim);font:11px var(--mono);letter-spacing:.06em;text-transform:uppercase}
   .audit-row:last-child{border-bottom:none}
   .audit-h span:last-child,.audit-row span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -320,6 +321,7 @@
     /* 秘密行：上下两层，操作在右上固定位；表头在手机上隐藏 */
     .list-section{--list-cols:24px minmax(0,1fr) 84px 40px}
     .list-head{display:none}
+    .audit-h,.audit-row{grid-template-columns:124px 84px 62px minmax(0,1fr);font-size:11.5px;gap:8px;padding:6px 8px}
     .secret-row{grid-template-columns:var(--list-cols);grid-template-rows:auto auto;column-gap:10px;padding:12px 2px}
     .secret-ico{grid-column:1;grid-row:1}
     .secret-main{grid-column:2;grid-row:1}
@@ -362,6 +364,7 @@
       <a href="#/store" id="navStore">01 导入</a>
       <a href="#/list" id="navList">02 全部</a>
       <a href="#/settings" id="navSettings">03 设置</a>
+      <a href="#/audit" id="navAudit">04 审计</a>
     </nav>
     <span class="status"><button type="button" id="themeBtn" class="theme-btn" aria-label="切换黑白" title="切换黑白"></button><span id="statusDot" class="dot"></span><span id="statusTxt">…</span></span>
   </div>
@@ -403,7 +406,7 @@
         <p class="dim" style="margin:4px 0 14px">一行一条，格式：<code class="mono">站点|账号标签|条目名|类型|值</code>（账号标签可空，用两个竖线）；或 JSON 数组。用 <code class="mono">站点/条目</code>、<code class="mono">站点/账号标签/条目</code> 也行。批量导入只新增/覆盖同名条目，不猜名称。</p>
         <form @submit.prevent="doImport()">
           <label>导入内容</label>
-          <textarea id="importText" x-model="imp.text" rows="10" class="mono" placeholder="github|chentianxiong123|token|token|粘贴密钥值" style="width:100%;background:var(--paper2);color:var(--ink);border:1px solid var(--line2);border-radius:3px;padding:10px"></textarea>
+          <textarea id="importText" x-model="imp.text" rows="10" class="mono" placeholder="example.com|acct-1|api-key|apikey|粘贴密钥值" style="width:100%;background:var(--paper2);color:var(--ink);border:1px solid var(--line2);border-radius:3px;padding:10px"></textarea>
           <div class="row" style="margin-top:10px;align-items:end">
             <div style="flex:2"><label>文件（可选，读取到上方文本框）</label>
               <div class="filepick">
@@ -537,27 +540,26 @@
           </template>
           <p class="dim" style="margin-top:10px">恢复请在终端执行：<code class="mono">mykey backup restore &lt;文件&gt;</code>（会覆盖当前库，旧库留 .pre-restore；恢复后重启 Web 再解锁）。</p>
         </div>
-        <div class="set-block" style="margin-top:26px">
-          <h3>审计日志</h3>
-          <p class="dim" style="margin:4px 0 10px">记录谁、在什么时候、对哪条做了什么（创建/改名/备注/收藏/删除/回滚/备份等）。只记元信息，不含密钥值。</p>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-            <button type="button" class="btn" @click="loadAudit()" :disabled="audit.loading" x-text="audit.loading ? '加载中…' : '刷新审计日志'"></button>
-            <span class="dim" x-show="audit.items.length" x-text="audit.items.length+' 条（最多 200）'"></span>
-          </div>
-          <p class="err" x-show="audit.err" x-text="audit.err"></p>
-          <div x-show="!audit.loading && !audit.items.length" class="dim" style="padding:6px 2px">暂无记录，点上方按钮加载。</div>
-          <div x-show="audit.items.length" class="audit-table">
-            <div class="audit-h"><span>时间</span><span>操作者</span><span>动作</span><span>对象</span></div>
-            <template x-for="a in audit.items" :key="a.id">
-              <div class="audit-row">
-                <span class="mono" x-text="fmtTime(a.created_at)"></span>
-                <span class="mono" x-text="a.actor"></span>
-                <span><span class="chip" x-text="a.action"></span></span>
-                <span class="mono" x-text="a.target || '—'"></span>
-              </div>
-            </template>
-          </div>
+      </section>
+
+      <!-- 审计日志页（页内路由 #/audit）：独立成页，头部+表格 -->
+      <section class="settings-section" x-show="route==='audit'" x-cloak>
+        <div class="sec-head"><span class="sec-no">04</span><h2>审计日志</h2><span class="hint"><button type="button" class="btn" @click="loadAudit()" :disabled="audit.loading" x-text="audit.loading ? '加载中…' : '刷新'"></button></span></div>
+        <p class="dim" style="margin:0 0 12px">记录谁、在什么时候、对哪条做了什么（创建/改名/备注/收藏/删除/回滚/备份等）。只记元信息，不含密钥值。</p>
+        <p class="err" x-show="audit.err" x-text="audit.err"></p>
+        <div x-show="!audit.loading && !audit.items.length && !audit.err" class="dim" style="padding:10px 2px">暂无记录，点右上「刷新」加载。</div>
+        <div x-show="audit.items.length" class="audit-table">
+          <div class="audit-h"><span>时间</span><span>操作者</span><span>动作</span><span>对象</span></div>
+          <template x-for="a in audit.items" :key="a.id">
+            <div class="audit-row">
+              <span class="mono" x-text="fmtTime(a.created_at)"></span>
+              <span class="mono" x-text="a.actor"></span>
+              <span><span class="chip" x-text="a.action"></span></span>
+              <span class="mono" x-text="a.target || '—'"></span>
+            </div>
+          </template>
         </div>
+        <p class="dim" style="margin-top:10px" x-show="audit.items.length" x-text="audit.items.length+' 条（最多 200）'"></p>
       </section>
     </div>
   </template>
@@ -584,7 +586,7 @@
         <form @submit.prevent="saveEdit()">
           <div class="row" style="align-items:end">
             <div style="flex:2"><label>名称</label><input x-model="editModal.name" placeholder="名称"></div>
-            <div><label>站点</label><input x-model="editModal.group" placeholder="如 github"></div>
+            <div><label>站点</label><input x-model="editModal.group" placeholder="如 example.com"></div>
             <div><label>类型</label>
               <select x-model="editModal.kind">
                 <option value="apikey">apikey</option>
@@ -622,8 +624,8 @@
         <span class="hint" x-show="editing"><button type="button" class="btn btn-text dimbtn" @click="resetForm()">取消修改</button></span>
 <form @submit.prevent="save()">
           <div class="row" style="align-items:end">
-            <div style="flex:2"><label>名称</label><input x-model="form.name" placeholder="如 cloudflare（同组可同名）"></div>
-            <div><label>站点</label><input x-model="form.group" placeholder="如 github"></div>
+            <div style="flex:2"><label>名称</label><input x-model="form.name" placeholder="如 my-app（同组可同名）"></div>
+            <div><label>站点</label><input x-model="form.group" placeholder="如 example.com"></div>
             <div><label>类型</label>
               <select x-model="form.kind">
                 <option value="apikey">apikey</option>
@@ -635,7 +637,7 @@
                 <option value="secret">secret</option>
               </select>
             </div>
-            <div><label>账号标签</label><input x-model="form.accountLabel" placeholder="可空，如 chentianxiong123"></div>
+            <div><label>账号标签</label><input x-model="form.accountLabel" placeholder="可空，如 acct-1"></div>
             <div><label>登录账号</label><input x-model="form.account" placeholder="可空，如邮箱或用户名"></div>
             <div><label>备注</label><input x-model="form.note" placeholder="可选"></div>
           </div>
@@ -923,6 +925,12 @@
     if(!editing) return;
     if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); cancel(); }
   }, true);
+  // 失焦退出编辑框：点击编辑行以外任意处即取消（mousedown 先于 click，行内按钮不受影响）
+  document.addEventListener('mousedown', function(e){
+    if(!editing) return;
+    if(e.target.closest && e.target.closest('.secret-row') === editing.row) return;
+    cancel();
+  }, true);
 })();
 </script>
 <script>
@@ -980,7 +988,7 @@ function mykeyApp(){
         if(!r.ok){ this.errText = d.error || '解锁失败'; return; }
         this.password=''; this.unlocked=true; this.setStatus({initialized:true,unlocked:true});
         this.toast('已解锁');
-        this.$nextTick(()=>{ this.applyRoute(this.parseHash(), false); if(location.hash.indexOf('/list')<0){ location.replace('#/list'); } });
+        this.$nextTick(()=>{ this.applyRoute(this.parseHash(), false); const h=location.hash; if(h.indexOf('/list')<0 && h.indexOf('/settings')<0 && h.indexOf('/audit')<0 && h.indexOf('/store')<0){ location.replace('#/list'); } });
       }catch(e){ this.errText='网络错误：'+e.message; }
       finally{ this.busy=false; }
     },
@@ -989,10 +997,10 @@ function mykeyApp(){
       const h=(location.hash||'').replace(/^#\/?/,'');
       const [path,qs]=(h||'store').split('?');
       const p=new URLSearchParams(qs||'');
-      const route=(path==='list'||path==='')?'list':(path==='store'?'store':'store');
+      const route=(path==='list'||path==='')?'list':(path==='store'?'store':(path==='audit'?'audit':'store'));
       const page=parseInt(p.get('page')||'1',10);
       const perPage=parseInt(p.get('per_page')||'50',10);
-      return {route: h.startsWith('settings')?'settings':(h.startsWith('list')||h.startsWith('fav')?'list':(h.startsWith('store')?'store':route)),
+      return {route: h.startsWith('settings')?'settings':(h.startsWith('list')||h.startsWith('fav')?'list':(h.startsWith('store')?'store':(h.startsWith('audit')?'audit':route))),
               pinnedCompat: h.startsWith('fav'),
               page: isNaN(page)||page<1?1:page,
               perPage: isNaN(perPage)||perPage<1?50:perPage,
@@ -1000,6 +1008,7 @@ function mykeyApp(){
     },
     buildHash(route){
       if(route==='settings') return '#/settings';
+      if(route==='audit') return '#/audit';
       if(route==='list'){
         const p=new URLSearchParams();
         if(this.page>1) p.set('page',String(this.page));
@@ -1017,10 +1026,11 @@ function mykeyApp(){
     syncNav(){
       const nav=document.getElementById('topnav');
       if(nav) nav.hidden=!this.unlocked;
-      const aS=document.getElementById('navStore'), aL=document.getElementById('navList'), aSet=document.getElementById('navSettings');
+      const aS=document.getElementById('navStore'), aL=document.getElementById('navList'), aSet=document.getElementById('navSettings'), aAud=document.getElementById('navAudit');
       if(aS) aS.classList.toggle('on', this.route==='store');
       if(aL) aL.classList.toggle('on', this.route==='list');
       if(aSet) aSet.classList.toggle('on', this.route==='settings');
+      if(aAud) aAud.classList.toggle('on', this.route==='audit');
     },
     bindRouter(){
       window.addEventListener('hashchange', ()=>{
@@ -1038,7 +1048,7 @@ function mykeyApp(){
       location.hash=target;
     },
     applyRoute(r, push){
-      this.route=(r.route==='list'||r.route==='settings')?r.route:'store';
+      this.route=(r.route==='list'||r.route==='settings'||r.route==='audit')?r.route:'store';
       if(r.route==='list'){
         this.page=r.page||1; this.perPage=r.perPage||50;
         if(typeof r.q==='string') this.query=r.q;
@@ -1050,6 +1060,9 @@ function mykeyApp(){
       } else if(r.route==='settings'){
         this.syncNav();
         this.loadSettings();
+      } else if(r.route==='audit'){
+        this.syncNav();
+        this.loadAudit();
       } else {
         this.syncNav();
       }

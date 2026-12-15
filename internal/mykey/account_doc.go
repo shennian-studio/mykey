@@ -207,7 +207,7 @@ func (s *Service) UpsertAccountItem(actor, site, accountLabel, account, itemName
 	}
 	site = strings.TrimSpace(site)
 	if site == "" {
-		return errors.New("站点不能为空：请用单个单词，如 github")
+		return errors.New("站点不能为空：请用单个单词，如 example.com")
 	}
 	if strings.Contains(site, "/") {
 		return errors.New("站点不能包含斜杠 /")

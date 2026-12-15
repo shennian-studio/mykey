@@ -138,7 +138,7 @@ func (s *Service) SetSecret(actor, name, kind, note, value string) error {
 
 // SetSecretFields 结构化写入：站点 → 账号 → 条目。
 //
-//	site         站点单词（组名，如 github），必填，只存你给的值不拼不猜
+//	site         站点单词（组名，如 example.com），必填，只存你给的值不拼不猜
 //	accountLabel 账号标签（可空）：不填邮箱/用户名时留空，只是归属分组
 //	account      登录标识原文（邮箱/用户名），无登录账号时留空
 //	kind         类型词（password/apikey/token/ssh_key/cert/conn/secret）
@@ -147,7 +147,7 @@ func (s *Service) SetSecret(actor, name, kind, note, value string) error {
 // 本函数只校验站点非空并落字段，不自动生成账号、不补序号、不改条目名。
 func (s *Service) SetSecretFields(actor, site, accountLabel, account, name, kind, note, value string) error {
 	if site == "" {
-		return errors.New("站点（组名）不能为空：请用单个单词，如 github")
+		return errors.New("站点（组名）不能为空：请用单个单词，如 example.com")
 	}
 	if name == "" {
 		return errors.New("条目名不能为空")
