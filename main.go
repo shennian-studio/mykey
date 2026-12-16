@@ -995,6 +995,31 @@ func cmdWeb(args []string) {
 			writeErr(w, 405, "method not allowed")
 		}
 	})
+	// 拖拽移动：把条目移到另一站点/账号分组（值/类型/备注不动）
+	mux.HandleFunc("/api/secrets/move", func(w http.ResponseWriter, r *http.Request) {
+		if !svc.Unlocked() {
+			writeErr(w, 401, "未解锁")
+			return
+		}
+		if r.Method != "POST" {
+			writeErr(w, 405, "method not allowed")
+			return
+		}
+		var req struct {
+			Full         string `json:"full"`
+			Site         string `json:"site"`
+			AccountLabel string `json:"account_label"`
+		}
+		if err := decodeJSON(r, &req); err != nil || req.Full == "" {
+			writeErr(w, 400, "full 不能为空")
+			return
+		}
+		if err := svc.MoveDocItem("you(web)", req.Full, req.Site, req.AccountLabel); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true})
+	})
 	// 行内编辑：只改条目名（保留历史，不新建条目）
 	mux.HandleFunc("/api/secrets/rename", func(w http.ResponseWriter, r *http.Request) {
 		if !svc.Unlocked() {

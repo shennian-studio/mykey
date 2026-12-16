@@ -349,6 +349,48 @@ func (s *Service) RenameDocItem(actor, fullName, newName string) error {
 	return s.saveAccountDocAction(actor, acct, doc, "rename", fullName)
 }
 
+// MoveDocItem 把条目从当前账号移到目标站点/账号分组：先建目标，再删源（值/类型/备注不动）。
+func (s *Service) MoveDocItem(actor, fullName, newSite, newLabel string) error {
+	if !s.Unlocked() {
+		return errors.New("未解锁")
+	}
+	_, item, acct, err := s.findItem(fullName, true)
+	if err != nil {
+		return err
+	}
+	newSite = strings.TrimSpace(newSite)
+	newLabel = strings.TrimSpace(newLabel)
+	if newSite == "" {
+		return errors.New("目标站点不能为空")
+	}
+	if strings.Contains(newSite, "/") || strings.Contains(newLabel, "/") {
+		return errors.New("目标站点/账号不能包含斜杠 /")
+	}
+	if acct.Site == newSite && acct.AccountLabel == newLabel {
+		return nil // 未移动
+	}
+	// 目标账号同名冲突检测（不静默覆盖）
+	if tgt, err := s.DB.GetAccountBySiteLabel(newSite, newLabel); err == nil && tgt != nil {
+		nd, derr := s.loadAccountDoc(tgt, true)
+		if derr != nil {
+			return derr
+		}
+		if nd.FindItem(item.Name) != nil {
+			return fmt.Errorf("目标账号已有同名条目：%s", item.Name)
+		}
+	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	// 先建目标账号条目，再删源（避免中途失败丢数据）
+	if err := s.UpsertAccountItem(actor, newSite, newLabel, "", item.Name, item.Kind, item.Note, item.Value); err != nil {
+		return err
+	}
+	if err := s.DeleteDocItem(actor, fullName); err != nil {
+		return err
+	}
+	return s.DB.Audit(actor, "move", fmt.Sprintf("%s → %s/%s", fullName, newSite, newLabel), crypto.NowUnix())
+}
+
 // RenameSite 重命名整个站点（分组）：该站点下所有账号文档的 Site 一并改，
 // 值/类型/备注不动。newSite 已存在则拒绝（不静默合并）。审计记 rename-site。
 func (s *Service) RenameSite(actor, oldSite, newSite string) error {
